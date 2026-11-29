@@ -46,8 +46,6 @@ Before each run, this skill and `linkedin-grow` append your connection count to 
 
 Send LinkedIn connection requests (without a note) to matching people in the "People you may know" section on the grow page, filtered by job title keywords.
 
-Use as a fallback when `linkedin-connect` hits the weekly limit: "People you may know" invites are throttled separately and often still go through.
-
 | Variable                 | Description                                                                                   |
 | ------------------------ | --------------------------------------------------------------------------------------------- |
 | `LINKEDIN_GROW_KEYWORDS` | Comma-separated job title keywords to match (case-insensitive)                                |
