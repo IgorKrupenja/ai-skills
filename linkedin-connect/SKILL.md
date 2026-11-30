@@ -63,7 +63,8 @@ right away: it's the start report.
 
 ### 3. Process the pages
 
-Run this script once per page, again and again, until it returns `limit: true` or `done: true`.
+Run this script once per page, again and again, until it returns `limit: true`, `done: true` or
+`searchLimit: true`.
 It clicks only controls labelled exactly **Connect** (search results render them as links,
 `a[aria-label="Invite <name> to connect"]`), so Pending, Message and Follow are never touched. It
 sends each invite without a note, stops at the weekly limit, and then moves to the next page:
@@ -74,6 +75,10 @@ async (p, env) => {
   const atLimit = async () => limitRe.test(await p.evaluate(() => document.body.innerText));
   const q = s => s.replace(/["\\]/g, '\\$&');
   await p.waitForTimeout(2500);
+  const page = Number(new URL(p.url()).searchParams.get('page') || 1);
+  const results = await p.evaluate(() => document.querySelector('main')?.innerText || '');
+  const searchLimit = /monthly search limit/i.test(await p.evaluate(() => document.body.innerText))
+    || (/^LinkedIn Member\s*$/m.test(results) && !/•\s*(1st|2nd|3rd)/.test(results));
   const labels = await p.$$eval('main [aria-label^="Invite "][aria-label$=" to connect"]',
     els => els.filter(e => e.innerText.trim() === 'Connect').map(e => e.getAttribute('aria-label')));
   let sent = 0, limit = false;
@@ -91,15 +96,14 @@ async (p, env) => {
     const dismiss = p.locator('dialog, [role="dialog"]').getByRole('button', { name: 'Dismiss' });
     if (await dismiss.count()) await dismiss.first().click();
   }
-  const page = Number(new URL(p.url()).searchParams.get('page') || 1);
   const next = p.getByRole('button', { name: 'Next', exact: true });
   const done = !(await next.count()) || !(await next.first().isEnabled());
-  if (!limit && !done) {
+  if (!limit && !done && !searchLimit) {
     const u = new URL(p.url());
     u.searchParams.set('page', String(page + 1));
     await p.goto(u.toString(), { waitUntil: 'domcontentloaded' });
   }
-  return { page, sent, skipped, limit, done };
+  return { page, sent, skipped, limit, done, searchLimit };
 }
 ```
 
@@ -108,6 +112,12 @@ invite didn't go through (for example LinkedIn asked for their email): take a sc
 that happens and say why in the report. When LinkedIn asks for their email, **Send without a note**
 stays disabled, so the script leaves it alone and dismisses the dialog.
 
+`searchLimit: true` means LinkedIn's monthly search limit is hit. Page 1 then says "You've hit
+your monthly search limit" and names only its first 3 results, and every later page shows only
+"LinkedIn Member" results with a **View** button and no **Connect**, so there's nothing left to
+click. Stop there, tell the user the limit resets on the 1st of the month, and offer
+linkedin-grow: its "People you may know" page isn't a search, so it still works.
+
 ### 4. Report summary
 
 When done (limit hit or last page processed), close your tab and report:
@@ -115,12 +125,14 @@ When done (limit hit or last page processed), close your tab and report:
 - The connection count at the start (step 2's line)
 - Total connections sent
 - Page number where the limit was hit (if applicable)
+- Whether the monthly search limit stopped the run
 - Any errors or skipped people
 
 ## Notes
 
 - Do **not** click "Add a note": always use "Send without a note".
 - Do **not** interact with "Pending", "Message", "Follow", or "View profile" controls.
-- LinkedIn's weekly invitation limit is typically around 100 invitations. The limit popup/modal
-  is the signal to stop.
+- LinkedIn's weekly invitation limit was about 200 in November 2026 (195 invites on Saturday
+  2026-11-28, and it had reset by Monday 2026-11-30). The limit popup or toast is the signal to
+  stop. linkedin-grow counts against the same limit, so don't offer it as a way past this one.
 - Take a screenshot if something unexpected happens.

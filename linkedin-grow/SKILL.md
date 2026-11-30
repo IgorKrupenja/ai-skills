@@ -70,11 +70,14 @@ Look for the section **"People you may know in $LINKEDIN_GROW_LOCATION"**. It lo
 the page, sometimes only after **Load more**. If it doesn't show up, use **"People you may know
 based on your recent activity"** instead (in November 2026 only that one appeared). Each section
 has a **Show all** link that opens a modal with all its suggestions. The page scrolls inside
-`<main>`, not the window, so `p.mouse.wheel` doesn't move it. This `run` does all of that (put
-`$LINKEDIN_GROW_LOCATION` in `location`):
+`<main>`, not the window, so `p.mouse.wheel` doesn't move it. This `run` loads the grow page and
+does all of that, so step 5 also uses it to fetch a fresh batch (put `$LINKEDIN_GROW_LOCATION` in
+`location`):
 
 ```js
 async (p, env) => {
+  await p.goto('https://www.linkedin.com/mynetwork/grow/', { waitUntil: 'domcontentloaded' });
+  await p.waitForTimeout(4000);
   const location = 'Tallinn Metropolitan Area';
   const sections = [`People you may know in ${location}`, 'People you may know based on your recent activity'];
   const showAll = h => p.locator(`[aria-label="Show all suggestions for ${h}"]`);
@@ -82,11 +85,11 @@ async (p, env) => {
     await p.evaluate(() => { const m = document.querySelector('main'); m ? m.scrollTop += 3000 : window.scrollBy(0, 3000); });
     await p.waitForTimeout(1500);
     const more = p.getByRole('button', { name: 'Load more', exact: true });
-    if (await more.count()) { await more.first().click(); await p.waitForTimeout(2500); }
+    if (await more.count()) { await more.first().evaluate(b => b.click()); await p.waitForTimeout(2500); }
   }
   for (const h of sections) {
     if (await showAll(h).count()) {
-      await showAll(h).first().click();
+      await showAll(h).first().evaluate(b => b.click());
       await p.waitForTimeout(3000);
       return `opened: ${h}`;
     }
@@ -105,9 +108,11 @@ async (p, env) => {
   const keywords = ['hr','recruiter','talent','sourcing','hiring','people'];
   // Override with env var if set: split $LINKEDIN_GROW_KEYWORDS by comma
 
+  const atLimit = async () => /invitation limit|weekly limit/i.test(await p.evaluate(() => document.body.innerText));
+  const q = s => s.replace(/["\\]/g, '\\$&');
   let connected = 0;
-  let skipped = 0;
   let limitHit = false;
+  const failed = [];
 
   // Get all cards currently in dialog
   const cards = await p.evaluate((kws) => {
@@ -136,34 +141,41 @@ async (p, env) => {
     });
   }, keywords);
 
+  // Remember the people whose title didn't match in the page itself, so each counts once
+  // however many times this runs on the same modal
+  const skipped = await p.evaluate(labels => {
+    window.liGrowSkipped ??= new Set();
+    labels.forEach(l => window.liGrowSkipped.add(l));
+    return window.liGrowSkipped.size;
+  }, cards.filter(c => !c.matches).map(c => c.ariaLabel));
+
   for (const card of cards) {
-    if (!card.matches) { skipped++; continue; }
+    if (!card.matches) continue;
 
-    const btn = p.locator(`dialog button[aria-label="${card.ariaLabel}"]`).first();
-    if (await btn.count() === 0) { skipped++; continue; }
+    const name = card.ariaLabel.slice('Invite '.length, -' to connect'.length);
+    const btn = p.locator(`dialog button[aria-label="${q(card.ariaLabel)}"]`).first();
+    if (await btn.count() === 0) continue;
 
-    await btn.click();
+    await btn.evaluate(b => b.click());
     await p.waitForTimeout(1200);
 
     // Check limit
-    if (/invitation limit|weekly limit/i.test(await p.evaluate(() => document.body.innerText))) {
+    if (await atLimit()) {
       limitHit = true;
       const d = p.locator('button[aria-label*="Dismiss"], button[aria-label*="Close"]').first();
-      if (await d.count() > 0) await d.click();
+      if (await d.count() > 0) await d.evaluate(b => b.click());
       break;
     }
 
-    // Send without note
+    // The Connect click itself sends the invite now; older flows asked first
     const swn = p.locator('button:has-text("Send without a note")').first();
-    if (await swn.count() > 0) {
-      await swn.click();
-      await p.waitForTimeout(800);
-      connected++;
-    } else { skipped++; }
+    if (await swn.count() > 0) { await swn.evaluate(b => b.click()); await p.waitForTimeout(800); }
 
-    if (/invitation limit|weekly limit/i.test(await p.evaluate(() => document.body.innerText))) {
-      limitHit = true; break;
-    }
+    if (await atLimit()) { limitHit = true; break; }
+
+    // Sent once the card's control turns into "Pending, click to withdraw invitation sent to <name>"
+    if (await p.locator(`dialog [aria-label$="invitation sent to ${q(name)}"]`).count()) connected++;
+    else failed.push(name);
   }
 
   // Scroll dialog to load more, then click "Load more" if visible
@@ -179,11 +191,21 @@ async (p, env) => {
       .find(b => b.textContent?.trim() === 'Load more')?.click();
   });
 
-  return { connected, skipped, limitHit };
+  const loaded = await p.evaluate(() => new Set(Array.from(document.querySelector('dialog')
+    ?.querySelectorAll('a[href*="linkedin.com/in/"]') || []).map(a => a.href.split('?')[0])).size);
+  return { connected, failed, skipped, limitHit, loaded };
 }
 ```
 
-Run this script in a loop (re-fetching cards each iteration) until no new unprocessed cards appear or the limit is hit.
+Run this script again and again (it reads the cards afresh each time) until `limitHit` is true.
+`connected` counts the invites whose card turned into **Pending**, `failed` lists anyone whose
+invite didn't (take a screenshot and say why in the report), `skipped` is the running count of
+people in this modal whose title didn't match, and `loaded` is how many people the modal holds.
+
+When three runs in a row send nothing and `loaded` stays the same, the modal won't load more,
+even when LinkedIn has more suggestions. Run step 4 again: it reloads the page and opens a fresh
+modal, usually with about 12 new people. Keep going batch by batch until step 4 finds no section,
+a whole batch sends nothing, or the limit is hit.
 
 #### Keyword matching
 
@@ -197,13 +219,13 @@ After each connection attempt, check `document.body.innerText` for text matching
 
 ### 6. Report summary
 
-When done (limit hit or all matching people processed), close your tab and report:
+When done (limit hit or no batches left), close your tab and report:
 
 - The connection count at the start (step 3's line)
 - Total connections sent
-- Total people skipped (title did not match)
+- Total people skipped (title did not match): the last `skipped` of each batch, added up
 - Whether the weekly limit was hit
-- Any errors or unexpected behaviour
+- Anyone in `failed`, and any errors or unexpected behaviour
 
 ## Notes
 
@@ -214,4 +236,6 @@ When done (limit hit or all matching people processed), close your tab and repor
 - Connect buttons inside the modal: `button[aria-label*="Invite"][aria-label*="to connect"]`.
 - The scrollable content container is `dialog > div > header + div` (the sibling of `<header>` inside the dialog).
 - If a Connect button opens a dropdown with "Connect" as one of the options, select "Connect" from the dropdown, then send without a note.
+- Clicking **Connect** in the modal sends the invite straight away (November 2026), with no "Send without a note" prompt, so the script counts an invite as sent by its card turning into **Pending**.
+- Click with `locator.evaluate(b => b.click())`, never `locator.click()`. After about 90 invites the grow page stops rendering: Playwright's clicks then time out waiting for the button, and screenshots hang on "waiting for fonts to load", but clicks made inside the page still work.
 - Take a screenshot if something unexpected happens.
