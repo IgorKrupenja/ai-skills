@@ -48,6 +48,25 @@ interface Ticket {
 
 type Status = "progress" | "waiting" | "todo";
 
+interface OwnerColor {
+  fill: string;
+  stroke: string;
+  text: string;
+}
+
+const OWNER_COLORS: readonly OwnerColor[] = [
+  { fill: "#E1F5EE", stroke: "#0F6E56", text: "#04342C" },
+  { fill: "#EEEDFE", stroke: "#534AB7", text: "#26215C" },
+  { fill: "#FAECE7", stroke: "#993C1D", text: "#4A1B0C" },
+  { fill: "#E6F1FB", stroke: "#185FA5", text: "#042C53" },
+  { fill: "#FBEAF0", stroke: "#993556", text: "#4B1528" },
+  { fill: "#FAEEDA", stroke: "#854F0B", text: "#412402" },
+  { fill: "#EAF3DE", stroke: "#3B6D11", text: "#173404" },
+];
+
+const UNASSIGNED = "Unassigned";
+const UNASSIGNED_COLOR: OwnerColor = { fill: "#F1EFE8", stroke: "#5F5E5A", text: "#2C2C2A" };
+
 const STATUS_LABEL: Record<Status, string> = {
   progress: "In progress",
   waiting: "Blocked",
@@ -217,21 +236,67 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
   const dashed = (ticket: Ticket) => !preset.team && !isMine(ticket);
   const owner = (ticket: Ticket) =>
     preset.team || dashed(ticket) ? ` (${ticket.assignee?.name.split(" ")[0] ?? "unassigned"})` : "";
+  const nodeLabel = (ticket: Ticket) =>
+    `${mermaidId(ticket.identifier)}["${mermaidLabel(`${ticket.identifier} · ${ticket.title}${owner(ticket)}`)}"]`;
+
+  const ownerName = (ticket: Ticket) => ticket.assignee?.name ?? UNASSIGNED;
+  const counts = new Map<string, number>();
+  for (const ticket of order) counts.set(ownerName(ticket), (counts.get(ownerName(ticket)) ?? 0) + 1);
+  const people = [...counts.keys()]
+    .filter((name) => name !== UNASSIGNED)
+    .sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b));
+  const owners = counts.has(UNASSIGNED) ? [...people, UNASSIGNED] : people;
+  const colorOf = (name: string): OwnerColor =>
+    name === UNASSIGNED
+      ? UNASSIGNED_COLOR
+      : (OWNER_COLORS[people.indexOf(name) % OWNER_COLORS.length] ?? UNASSIGNED_COLOR);
+  const withState = (status: Status) =>
+    order.filter((ticket) => statusOf(ticket) === status).map((ticket) => mermaidId(ticket.identifier));
+
+  const nodeLines = preset.team
+    ? [
+        ...owners.map((name, index) => {
+          const color = colorOf(name);
+          return `  classDef owner${index} fill:${color.fill},stroke:${color.stroke},color:${color.text}`;
+        }),
+        "  classDef started stroke-width:3px",
+        "  classDef blocked stroke-dasharray:6 4,stroke-width:2px",
+        ...order.map((ticket) => `  ${nodeLabel(ticket)}:::owner${owners.indexOf(ownerName(ticket))}`),
+        ...withState("progress").map((id) => `  class ${id} started`),
+        ...withState("waiting").map((id) => `  class ${id} blocked`),
+      ]
+    : [
+        "  classDef progress fill:#E1F5EE,stroke:#0F6E56,color:#04342C",
+        "  classDef waiting fill:#FAEEDA,stroke:#854F0B,color:#412402",
+        "  classDef todo fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A",
+        "  classDef others stroke-dasharray:6 4",
+        ...order.map((ticket) => `  ${nodeLabel(ticket)}:::${statusOf(ticket)}`),
+        ...order.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
+      ];
   const mermaid = [
     "flowchart TD",
-    "  classDef progress fill:#E1F5EE,stroke:#0F6E56,color:#04342C",
-    "  classDef waiting fill:#FAEEDA,stroke:#854F0B,color:#412402",
-    "  classDef todo fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A",
-    "  classDef others stroke-dasharray:6 4",
-    ...order.map(
-      (ticket) =>
-        `  ${mermaidId(ticket.identifier)}["${mermaidLabel(`${ticket.identifier} · ${ticket.title}${owner(ticket)}`)}"]:::${statusOf(ticket)}`,
-    ),
-    ...order.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
+    ...nodeLines,
     ...reduced.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
   ].join("\n");
+  const swatch = (name: string) => {
+    const color = colorOf(name);
+    return `<i style="background: ${color.fill}; border-color: ${color.stroke}"></i>`;
+  };
+  const legend = preset.team
+    ? [
+        ...owners.map((name) => `<span>${swatch(name)}${html(name)}</span>`),
+        `<span><i class="edge-thick"></i>In progress</span>`,
+        `<span><i class="edge-dashed"></i>Blocked</span>`,
+        `<span><i class="edge-thin"></i>To do</span>`,
+      ].join("")
+    : [
+        ...(Object.keys(STATUS_LABEL) as Status[]).map(
+          (status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`,
+        ),
+        `<span><i class="others"></i>Someone else's ticket</span>`,
+      ].join("");
   const scope = preset.team
-    ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, outside the backlog, with the tickets that block them. Each box names its owner.`
+    ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, outside the backlog, with the tickets that block them. A box's color shows its owner and its border its state.`
     : `Open tickets assigned to ${graph.viewerName} in ${graph.projectName}, milestone ${preset.milestonePrefix}, with the tickets that block them.`;
 
   const rows = order
@@ -242,7 +307,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
         .filter((blocker): blocker is Ticket => blocker !== undefined)
         .map((blocker) => `<a href="${html(blocker.url)}">${html(blocker.identifier)}</a>`)
         .join(", ");
-      return `<tr><td><a href="${html(ticket.url)}">${html(ticket.identifier)}</a> ${html(ticket.title)}</td><td><span class="pill ${status}">${html(ticket.state.name)}</span></td><td>${html(ticket.assignee?.name ?? "Unassigned")}</td><td>${waitsOn || "Nothing"}</td></tr>`;
+      return `<tr><td><a href="${html(ticket.url)}">${html(ticket.identifier)}</a> ${html(ticket.title)}</td><td><span class="pill ${status}">${html(ticket.state.name)}</span></td><td>${preset.team ? `<span class="owner">${swatch(ownerName(ticket))}${html(ownerName(ticket))}</span>` : html(ownerName(ticket))}</td><td>${waitsOn || "Nothing"}</td></tr>`;
     })
     .join("\n");
 
@@ -277,6 +342,11 @@ h1 { font-family: var(--display); font-weight: 500; font-size: 28px; line-height
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid; }
 .legend i.others { border: 1px dashed var(--muted); background: transparent; }
+.legend i.edge-thick { border: 3px solid var(--muted); background: transparent; }
+.legend i.edge-dashed { border: 2px dashed var(--muted); background: transparent; }
+.legend i.edge-thin { border: 1px solid var(--muted); background: transparent; }
+.owner { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.owner i { width: 10px; height: 10px; border-radius: 3px; border: 1px solid; }
 .graph { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; }
 .graph pre { margin: 0; }
 .table-wrap { overflow-x: auto; }
@@ -294,7 +364,7 @@ a { color: var(--link); font-weight: 500; }
   <header>
     <h1>${html(preset.title)}</h1>
     <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only. Updated ${html(updated)}, Helsinki time.</p>
-    <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}${preset.team ? "" : `<span><i class="others"></i>Someone else's ticket</span>`}</div>
+    <div class="legend">${legend}</div>
   </header>
   <section class="graph" aria-label="Dependency graph">
     <pre class="mermaid">

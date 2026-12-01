@@ -5,7 +5,7 @@ description: Draw or refresh a dependency graph of Linear tickets (their blockin
 
 # Linear graph
 
-Renders the open tickets assigned to the user in one Linear project milestone (with `--team` on the preset, everyone's outside the backlog, each labelled with its owner, so the page suits sharing), plus the open tickets that block them, as a Mermaid graph that shows direct blockers only, with a table of the same tickets and their links below it. Each preset keeps one Artifact, republished in place so its link never changes.
+Renders the open tickets assigned to the user in one Linear project milestone (with `--team` on the preset, everyone's outside the backlog, each colored and labelled by its owner, so the page suits sharing), plus the open tickets that block them, as a Mermaid graph that shows direct blockers only, with a table of the same tickets and their links below it. Each preset keeps one Artifact, republished in place so its link never changes.
 
 ## Run
 
@@ -28,6 +28,7 @@ bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone 
 
 - `LINEAR_API_KEY` comes from the environment, else from `~/.claude/.env`.
 - `state.json` (the presets and their Artifact links) and `out/` are git-ignored and stay on this machine. `state.example.json` shows the shape.
-- Colors: in progress for Linear's started states, blocked for the Blocked state, to do for the rest. Without `--team`, a dashed box is someone else's ticket, with the owner's first name in its label.
+- Colors without `--team`: the fill shows the state (in progress for Linear's started states, blocked for the Blocked state, to do for the rest), and a dashed box is someone else's ticket, with the owner's first name in its label.
+- Colors with `--team`: the fill shows the owner and the border the state, thick for in progress, dashed for blocked and thin for to do.
 - Running `add` again for an existing preset updates it and keeps its Artifact link.
 - A blocker that is done or canceled drops out, and so does someone else's ticket that only waits on the user's tickets.
