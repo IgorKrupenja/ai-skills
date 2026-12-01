@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 /**
  * Draws the blocking relations between Linear tickets as an HTML page to publish as a claude.ai
- * artifact: a Mermaid graph of the open tickets assigned to you in one project milestone (with --others,
- * everyone's, leaving out other people's backlog), plus the tickets that block them, and a table of the
- * same tickets with their links.
+ * artifact: a Mermaid graph of the open tickets assigned to you in one project milestone (with --team,
+ * everyone's outside the backlog, each labelled with its owner), plus the tickets that block them, and a
+ * table of the same tickets with their links.
  *
  *     bun graph.ts list
- *     bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--others]
+ *     bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--team]
  *     bun graph.ts render <preset> [--out <file.html>]
  *     bun graph.ts set-url <preset> <artifact url>
  *
@@ -22,7 +22,7 @@ const API = "https://api.linear.app/graphql";
 
 const USAGE = `usage:
   bun graph.ts list
-  bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--others]
+  bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--team]
   bun graph.ts render <preset> [--out <file.html>]
   bun graph.ts set-url <preset> <artifact url>`;
 
@@ -30,7 +30,7 @@ interface Preset {
   projectId: string;
   milestonePrefix: string;
   title: string;
-  others?: boolean;
+  team?: boolean;
   artifactUrl?: string;
 }
 
@@ -111,7 +111,7 @@ async function loadGraph(key: string, preset: Preset) {
     };
   };
   const included = new Map<string, Ticket>();
-  const assigneeFilter = preset.others ? "" : "assignee: { isMe: { eq: true } }, ";
+  const assigneeFilter = preset.team ? "" : "assignee: { isMe: { eq: true } }, ";
   let after: string | null = null;
   let projectName: string | undefined;
   let viewerName: string | undefined;
@@ -125,7 +125,7 @@ async function loadGraph(key: string, preset: Preset) {
     viewerName = page.viewer.name;
     for (const ticket of page.project.issues.nodes) {
       if (!ticket.projectMilestone?.name.startsWith(preset.milestonePrefix)) continue;
-      if (!isMine(ticket) && ticket.state.type === "backlog") continue;
+      if (preset.team && ticket.state.type === "backlog") continue;
       included.set(ticket.identifier, ticket);
     }
     after = page.project.issues.pageInfo.hasNextPage ? page.project.issues.pageInfo.endCursor : null;
@@ -214,8 +214,9 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
   const blockers = new Map<string, string[]>();
   for (const [from, to] of graph.edges) blockers.set(to, [...(blockers.get(to) ?? []), from]);
 
+  const dashed = (ticket: Ticket) => !preset.team && !isMine(ticket);
   const owner = (ticket: Ticket) =>
-    isMine(ticket) ? "" : ` (${ticket.assignee?.name.split(" ")[0] ?? "unassigned"})`;
+    preset.team || dashed(ticket) ? ` (${ticket.assignee?.name.split(" ")[0] ?? "unassigned"})` : "";
   const mermaid = [
     "flowchart TD",
     "  classDef progress fill:#E1F5EE,stroke:#0F6E56,color:#04342C",
@@ -226,11 +227,11 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
       (ticket) =>
         `  ${mermaidId(ticket.identifier)}["${mermaidLabel(`${ticket.identifier} · ${ticket.title}${owner(ticket)}`)}"]:::${statusOf(ticket)}`,
     ),
-    ...order.filter((ticket) => !isMine(ticket)).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
+    ...order.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
     ...reduced.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
   ].join("\n");
-  const scope = preset.others
-    ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, leaving out other people's backlog, with the tickets that block them.`
+  const scope = preset.team
+    ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, outside the backlog, with the tickets that block them. Each box names its owner.`
     : `Open tickets assigned to ${graph.viewerName} in ${graph.projectName}, milestone ${preset.milestonePrefix}, with the tickets that block them.`;
 
   const rows = order
@@ -293,7 +294,7 @@ a { color: var(--link); font-weight: 500; }
   <header>
     <h1>${html(preset.title)}</h1>
     <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only. Updated ${html(updated)}, Helsinki time.</p>
-    <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}<span><i class="others"></i>Someone else's ticket</span></div>
+    <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}${preset.team ? "" : `<span><i class="others"></i>Someone else's ticket</span>`}</div>
   </header>
   <section class="graph" aria-label="Dependency graph">
     <pre class="mermaid">
@@ -320,7 +321,7 @@ async function main() {
       project: { type: "string" },
       milestone: { type: "string" },
       title: { type: "string" },
-      others: { type: "boolean" },
+      team: { type: "boolean" },
       out: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
@@ -347,7 +348,7 @@ async function main() {
       projectId: values.project,
       milestonePrefix: values.milestone,
       title: values.title,
-      others: values.others === true,
+      team: values.team === true,
       ...(previous?.artifactUrl ? { artifactUrl: previous.artifactUrl } : {}),
     };
     await writeState(state);
