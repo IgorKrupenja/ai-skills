@@ -32,11 +32,11 @@ Automate the annual LHV investment account tax report (Investeerimiskonto aruann
 
 ### linkedin-connect
 
-Send LinkedIn connection requests (without a note) to people in search results, page by page, until 190 are sent or the weekly limit is reached.
+Send LinkedIn connection requests (without a note) to people in search results, page by page, until the week's 190 are sent or the weekly limit is reached.
 
 This is the **main** skill to use until the weekly limit is hit.
 
-Both skills stop a run after 190 invites: LinkedIn's weekly limit is about 200, so a few stay for invites you send yourself.
+Both skills together send at most 190 invites a week (from Monday), counted from the run history: LinkedIn's weekly limit is about 200, so a few stay for invites you send yourself.
 
 Each run of this skill and `linkedin-grow` adds a line to `linkedin-connect/connections.ndjson`: your connection count before the run and the invites it sent. The file is committed, so every machine shares this history of how the network grows.
 

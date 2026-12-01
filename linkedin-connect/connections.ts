@@ -6,9 +6,11 @@
  * linkedin-connect and linkedin-grow run this before they send any invite. It reads the count off
  * LinkedIn's connections page in a background tab of the ai-skills browser (skills-kit's tab.ts),
  * prints it with the change since the previous count, and appends a line to connections.ndjson
- * next to this script: the time, the skill about to run and the count. When the run ends, they run
- * it again with --sent, which adds the invites the run sent to that line. The file holds only
- * counts, so it's committed, and every machine shares the history.
+ * next to this script: the time, the skill about to run and the count. It also prints how many
+ * invites the skills sent this week and how many the run may still send, as the two send at most
+ * WEEKLY_CAP a week together. When the run ends, they run it again with --sent, which adds the
+ * invites the run sent to that line. The file holds only counts, so it's committed, and every
+ * machine shares the history.
  *
  *     bun connections.ts linkedin-connect            # count, print, and append to connections.ndjson
  *     bun connections.ts linkedin-connect --sent 92  # after the run: save the invites it sent
@@ -25,6 +27,11 @@ const PAGE = "https://www.linkedin.com/mynetwork/invite-connect/connections/";
 const SKILLS = ["linkedin-connect", "linkedin-grow"];
 /** How long after its count --sent still takes a line for the run that just ended. */
 const RUN_HOURS = 12;
+/**
+ * The most invites the skills send in a week (from Monday), both together: LinkedIn's weekly limit
+ * was about 200 in November 2026, and the user sends a few invites by hand.
+ */
+const WEEKLY_CAP = 190;
 
 /**
  * A line of connections.ndjson, one run. `connections` is the count before the run, missing only
@@ -91,6 +98,35 @@ function latest(entries: Entry[], keep: (e: Entry) => boolean): number {
   return found;
 }
 
+/** Monday 00:00 local time of the week `now` falls in. */
+function weekStart(now: Date): Date {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  day.setDate(day.getDate() - ((day.getDay() + 6) % 7)); // getDay() is 0 on Sunday
+  return day;
+}
+
+/** Origin's history, so runs pushed from another machine count too. Empty when it can't be read. */
+async function upstream(): Promise<Entry[]> {
+  const dir = import.meta.dir;
+  await Bun.$`git -C ${dir} fetch -q`.quiet().nothrow();
+  const shown = await Bun.$`git -C ${dir} show ${"@{upstream}:linkedin-connect/connections.ndjson"}`.quiet().nothrow();
+  if (shown.exitCode !== 0) return [];
+  return shown.stdout.toString().split("\n").filter(l => l.trim()).map(l => JSON.parse(l) as Entry);
+}
+
+/** The invites both skills sent since Monday, by this checkout's history and origin's. */
+async function sentThisWeek(entries: Entry[]): Promise<number> {
+  const runs = new Map<string, Entry>();
+  // The same run can be in both, and only one may have its `sent` yet
+  for (const e of [...entries, ...(await upstream())]) {
+    if (runs.get(e.ts)?.sent === undefined) runs.set(e.ts, e);
+  }
+  const start = weekStart(new Date()).getTime();
+  let sent = 0;
+  for (const e of runs.values()) if (Date.parse(e.ts) >= start) sent += e.sent ?? 0;
+  return sent;
+}
+
 const fmt = (n: number) => n.toLocaleString("en-US");
 /** An ISO timestamp as local date and time, like 2026-11-17 19:30. */
 const when = (ts: string) => new Date(ts).toLocaleString("sv-SE").slice(0, 16);
@@ -117,6 +153,9 @@ async function saveCount(skill: string, entries: Entry[], dry: boolean) {
   const entry: Entry = { ts: new Date().toISOString(), skill, connections };
   if (!dry) await appendFile(HISTORY, `${JSON.stringify(entry)}\n`);
   console.log(report(connections, before) + (dry ? " (dry run, not saved)" : ""));
+  const week = await sentThisWeek(entries);
+  const left = Math.max(0, WEEKLY_CAP - week);
+  console.log(`${fmt(week)} invites sent this week since Monday, so this run may send ${fmt(left)} of the ${WEEKLY_CAP} a week`);
 }
 
 /** After a run: add the invites it sent to the line its count started. */

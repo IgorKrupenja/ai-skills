@@ -62,9 +62,17 @@ bun <skills dir>/linkedin-connect/connections.ts linkedin-grow
 ```
 
 It reads the user's LinkedIn connection count in a background tab of its own, appends it to the
-run history in `linkedin-connect/connections.ndjson` and prints one line, such as
-`1,518 connections, +37 since 2026-11-15 19:58 (before linkedin-connect, which sent 195)`. Tell
-the user that line right away: it's the start report.
+run history in `linkedin-connect/connections.ndjson` and prints two lines, such as:
+
+```text
+1,518 connections, +37 since 2026-11-15 19:58 (before linkedin-connect, which sent 120)
+120 invites sent this week since Monday, so this run may send 70 of the 190 a week
+```
+
+Tell the user both right away: they're the start report. The two LinkedIn skills send at most
+190 invites a week together, so a few of LinkedIn's weekly limit (about 200) stay for invites the
+user sends by hand. If this run may send 0, close your tab, stop and tell the user. Otherwise put
+the number in `cap` in step 5's script.
 
 ### 4. Open the "People you may know" modal
 
@@ -113,7 +121,7 @@ Process all cards with this `run`. The modal is a native HTML `<dialog>` element
 async (p, env) => {
   const keywords = ['hr','recruiter','talent','sourcing','hiring','people'];
   // Override with env var if set: split $LINKEDIN_GROW_KEYWORDS by comma
-  const cap = 190; // most invites one run sends: the weekly limit is about 200, and the user sends a few by hand
+  const cap = 190; // what this run may send: the number from step 3's second line
 
   const atLimit = async () => /invitation limit|weekly limit/i.test(await p.evaluate(() => document.body.innerText));
   const q = s => s.replace(/["\\]/g, '\\$&');
@@ -214,7 +222,8 @@ async (p, env) => {
 
 Run this script again and again (it reads the cards afresh each time) until `limitHit` or
 `capped` is true. `connected` counts the invites whose card turned into **Pending**, `total` is
-how many invites this run has sent so far, `capped: true` means it reached the run's cap of 190,
+how many invites this run has sent so far, `capped: true` means it reached `cap` (this week's 190
+are used up),
 `failed` lists anyone whose invite didn't go through (take a screenshot and say why in the
 report), `skipped` is the running count of people in this modal whose title didn't match, and
 `loaded` is how many people the modal holds.
@@ -252,7 +261,7 @@ again. Then report:
 - Total connections sent
 - Total people skipped (title did not match): the last `skipped` of each batch, added up
 - Whether the weekly limit was hit
-- Whether the run stopped at its cap of 190
+- Whether the run stopped at `cap`, with this week's 190 used up
 - Whether the run stopped because LinkedIn didn't show the location's section
 - Anyone in `failed`, and any errors or unexpected behaviour
 
@@ -260,8 +269,9 @@ again. Then report:
 
 - Do **not** click "Add a note": always use "Send without a note".
 - Do **not** interact with "Pending", "Message", "Follow", or "View profile" buttons.
-- Each run stops at 190 invites (`cap` in step 5's script): LinkedIn's weekly limit is about 200,
-  and the user sends a few invites by hand. linkedin-connect counts against the same limit.
+- The two LinkedIn skills stop at 190 invites a week together (`WEEKLY_CAP` in linkedin-connect's
+  `connections.ts`, weeks from Monday): LinkedIn's weekly limit is about 200, and the user sends
+  a few invites by hand.
 - The people are shown inside a **modal dialog** opened by "Show all", not on a separate page.
 - The modal is a native HTML `<dialog>` element. Use `document.querySelector('dialog')`, **not** `[role="dialog"]`.
 - Connect buttons inside the modal: `button[aria-label*="Invite"][aria-label*="to connect"]`.

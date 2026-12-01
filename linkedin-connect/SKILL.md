@@ -1,12 +1,12 @@
 ---
 name: linkedin-connect
-description: Automates sending LinkedIn connection requests (without a note) to recruiters and HR professionals found via a search query, page by page, until 190 are sent or the weekly limit is hit.
+description: Automates sending LinkedIn connection requests (without a note) to recruiters and HR professionals found via a search query, page by page, until the week's 190 are sent or the weekly limit is hit.
 allowed-tools: Bash, Read
 ---
 
 # LinkedIn Connect Skill
 
-Automatically send connection requests (without a note) to people in LinkedIn search results, page by page, until 190 are sent or LinkedIn's weekly invitation limit is reached.
+Automatically send connection requests (without a note) to people in LinkedIn search results, page by page, until the week's 190 are sent or LinkedIn's weekly invitation limit is reached.
 
 ## Browser
 
@@ -59,9 +59,17 @@ bun <skills dir>/linkedin-connect/connections.ts linkedin-connect
 ```
 
 It reads the user's LinkedIn connection count in a background tab of its own, appends it to the
-run history in `linkedin-connect/connections.ndjson` and prints one line, such as
-`1,518 connections, +37 since 2026-11-15 20:29 (before linkedin-grow, which sent 92)`. Tell the
-user that line right away: it's the start report.
+run history in `linkedin-connect/connections.ndjson` and prints two lines, such as:
+
+```text
+1,518 connections, +37 since 2026-11-15 20:29 (before linkedin-grow, which sent 92)
+92 invites sent this week since Monday, so this run may send 98 of the 190 a week
+```
+
+Tell the user both right away: they're the start report. The two LinkedIn skills send at most
+190 invites a week together, so a few of LinkedIn's weekly limit (about 200) stay for invites the
+user sends by hand. If this run may send 0, close your tab, stop and tell the user. Otherwise put
+the number in `cap` in step 3's script.
 
 ### 3. Process the pages
 
@@ -69,12 +77,12 @@ Run this script once per page, again and again, until it returns `limit: true`, 
 `searchLimit: true` or `capped: true`.
 It clicks only controls labelled exactly **Connect** (search results render them as links,
 `a[aria-label="Invite <name> to connect"]`), so Pending, Message and Follow are never touched. It
-sends each invite without a note, stops at the weekly limit or the run's cap of 190 invites, and
-then moves to the next page:
+sends each invite without a note, stops at the weekly limit or at `cap`, and then moves to the
+next page:
 
 ```js
 async (p, env) => {
-  const cap = 190; // most invites one run sends: the weekly limit is about 200, and the user sends a few by hand
+  const cap = 190; // what this run may send: the number from step 2's second line
   const limitRe = /invitation limit|weekly limit/i;
   const atLimit = async () => limitRe.test(await p.evaluate(() => document.body.innerText));
   const q = s => s.replace(/["\\]/g, '\\$&');
@@ -125,9 +133,8 @@ invite didn't go through (for example LinkedIn asked for their email): take a sc
 that happens and say why in the report. When LinkedIn asks for their email, **Send without a note**
 stays disabled, so the script leaves it alone and dismisses the dialog.
 
-`total` is how many invites this run has sent so far, and `capped: true` means it reached the
-run's cap of 190. LinkedIn's weekly limit is about 200 and the user sends a few invites by hand,
-so the cap leaves those free. Stop there.
+`total` is how many invites this run has sent so far, and `capped: true` means it reached `cap`,
+so this week's 190 are used up. Stop there.
 
 `searchLimit: true` means LinkedIn's monthly search limit is hit. Page 1 then says "You've hit
 your monthly search limit" and names only its first 3 results, and every later page shows only
@@ -152,7 +159,7 @@ again. Then report:
 - The connection count at the start (step 2's line)
 - Total connections sent
 - Page number where the limit or the cap was hit (if applicable)
-- Whether the run stopped at its cap of 190
+- Whether the run stopped at `cap`, with this week's 190 used up
 - Whether the monthly search limit stopped the run
 - Any errors or skipped people
 
@@ -162,8 +169,10 @@ again. Then report:
 - Do **not** interact with "Pending", "Message", "Follow", or "View profile" controls.
 - LinkedIn's weekly invitation limit was about 200 in November 2026: runs stopped at 194, 195
   and 196 invites. It resets weekly, not over a rolling 7 days (196 went through on Monday
-  2026-11-30, two days after Saturday's 195). The user sends a few invites by hand, so each run
-  stops at 190 (`cap` in step 3's script). The limit popup or toast is the signal to stop.
-  linkedin-grow counts against the same limit, so don't offer it as a way past this limit or
-  the cap.
+  2026-11-30, two days after Saturday's 195), sometime between Saturday afternoon and Monday
+  midday. The user sends a few invites by hand, so the two skills stop at 190 a week together
+  (`WEEKLY_CAP` in `connections.ts`, weeks from Monday). The limit popup or toast is the signal
+  to stop. linkedin-grow counts against the same limit and cap, so don't offer it as a way past
+  either. If LinkedIn's limit stops a run before `cap`, say so in the report: LinkedIn's week may
+  start on another day.
 - Take a screenshot if something unexpected happens.
