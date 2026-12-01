@@ -36,7 +36,7 @@ Send LinkedIn connection requests (without a note) to people in search results, 
 
 This is the **main** skill to use until the weekly limit is hit.
 
-Before each run, this skill and `linkedin-grow` append your connection count to `linkedin-connect/connections.ndjson` (git-ignored), so the counts build up a history of how the network grows.
+Each run of this skill and `linkedin-grow` adds a line to `linkedin-connect/connections.ndjson`: your connection count before the run and the invites it sent. The file is committed, so every machine shares this history of how the network grows.
 
 | Variable               | Description                                |
 | ---------------------- | ------------------------------------------ |

@@ -57,9 +57,9 @@ bun <skills dir>/linkedin-connect/connections.ts linkedin-connect
 ```
 
 It reads the user's LinkedIn connection count in a background tab of its own, appends it to the
-history in `linkedin-connect/connections.ndjson` (git-ignored) and prints one line, such as
-`1,518 connections, +37 since 2026-11-15 20:29 (before linkedin-grow)`. Tell the user that line
-right away: it's the start report.
+run history in `linkedin-connect/connections.ndjson` and prints one line, such as
+`1,518 connections, +37 since 2026-11-15 20:29 (before linkedin-grow, which sent 92)`. Tell the
+user that line right away: it's the start report.
 
 ### 3. Process the pages
 
@@ -120,7 +120,17 @@ linkedin-grow: its "People you may know" page isn't a search, so it still works.
 
 ### 4. Report summary
 
-When done (limit hit or last page processed), close your tab and report:
+When done (limit hit or last page processed), close your tab. Save the total invites sent to the
+run history, even when it's 0, then commit the history and push it:
+
+```bash
+bun <skills dir>/linkedin-connect/connections.ts linkedin-connect --sent <total sent>
+git -C <skills dir> commit -m "Log a linkedin-connect run: <total sent> invites sent" -- linkedin-connect/connections.ndjson
+git -C <skills dir> push
+```
+
+If the push is refused because `origin` moved, run `git -C <skills dir> pull --rebase` and push
+again. Then report:
 
 - The connection count at the start (step 2's line)
 - Total connections sent

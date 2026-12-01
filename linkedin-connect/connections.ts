@@ -1,15 +1,18 @@
 #!/usr/bin/env bun
 /**
- * Count the user's LinkedIn connections and keep the counts as a history.
+ * Keep a history of the LinkedIn skills' runs: the user's connection count before each run and the
+ * invites the run sent.
  *
  * linkedin-connect and linkedin-grow run this before they send any invite. It reads the count off
  * LinkedIn's connections page in a background tab of the ai-skills browser (skills-kit's tab.ts),
  * prints it with the change since the previous count, and appends a line to connections.ndjson
- * next to this script: the time, the skill about to run and the count. The file is personal, so
- * it's git-ignored.
+ * next to this script: the time, the skill about to run and the count. When the run ends, they run
+ * it again with --sent, which adds the invites the run sent to that line. The file holds only
+ * counts, so it's committed, and every machine shares the history.
  *
  *     bun connections.ts linkedin-connect            # count, print, and append to connections.ndjson
- *     bun connections.ts linkedin-connect --dry-run  # count and print, but don't write
+ *     bun connections.ts linkedin-connect --sent 92  # after the run: save the invites it sent
+ *     bun connections.ts linkedin-connect --dry-run  # either of the above, without writing
  */
 
 import { appendFile } from "node:fs/promises"; // Bun.write can't append
@@ -20,9 +23,14 @@ const HISTORY = `${import.meta.dir}/connections.ndjson`;
 const TAB = `${import.meta.dir}/../node_modules/skills-kit/src/tab.ts`;
 const PAGE = "https://www.linkedin.com/mynetwork/invite-connect/connections/";
 const SKILLS = ["linkedin-connect", "linkedin-grow"];
+/** How long after its count --sent still takes a line for the run that just ended. */
+const RUN_HOURS = 12;
 
-/** A line of connections.ndjson. */
-type Entry = { ts: string; skill: string; connections: number };
+/**
+ * A line of connections.ndjson, one run. `connections` is the count before the run, missing only
+ * when it couldn't be read. `sent` is the invites the run sent, missing until --sent saves it.
+ */
+type Entry = { ts: string; skill: string; connections?: number; sent?: number };
 /** What readLine returns. */
 type Read = { line: string | null; url: string };
 
@@ -63,42 +71,82 @@ async function readCount(): Promise<number> {
   }
 }
 
-/** connections.ndjson's last entry, or null before the first. */
-async function lastEntry(): Promise<Entry | null> {
+/** connections.ndjson's lines, in file order, which a merge can leave out of time order. */
+async function history(): Promise<string[]> {
   const file = Bun.file(HISTORY);
-  if (!(await file.exists())) return null;
-  const last = (await file.text()).split("\n").filter(l => l.trim()).at(-1);
-  return last ? (JSON.parse(last) as Entry) : null;
+  if (!(await file.exists())) return [];
+  return (await file.text()).split("\n").filter(l => l.trim());
+}
+
+/** The index of the latest entry by time that passes `keep`, or -1 when none does. */
+function latest(entries: Entry[], keep: (e: Entry) => boolean): number {
+  let found = -1;
+  let ts = "";
+  for (const [i, e] of entries.entries()) {
+    if (keep(e) && e.ts >= ts) {
+      found = i;
+      ts = e.ts;
+    }
+  }
+  return found;
 }
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 /** An ISO timestamp as local date and time, like 2026-11-17 19:30. */
 const when = (ts: string) => new Date(ts).toLocaleString("sv-SE").slice(0, 16);
 
-/** The line for the user: the count and the change since the previous entry. */
-function report(now: Entry, before: Entry | null): string {
-  const head = `${fmt(now.connections)} connections`;
-  if (!before) return `${head} (the first count in the history)`;
-  const diff = now.connections - before.connections;
+/** The line for the user: the count and the change since the previous count. */
+function report(connections: number, before: Entry | undefined): string {
+  const head = `${fmt(connections)} connections`;
+  if (before?.connections === undefined) return `${head} (the first count in the history)`;
+  const diff = connections - before.connections;
   const change = diff === 0 ? "no change" : `${diff > 0 ? "+" : "-"}${fmt(Math.abs(diff))}`;
-  return `${head}, ${change} since ${when(before.ts)} (before ${before.skill})`;
+  const sent = before.sent === undefined ? "" : `, which sent ${fmt(before.sent)}`;
+  return `${head}, ${change} since ${when(before.ts)} (before ${before.skill}${sent})`;
+}
+
+/** Before a run: count the connections, append the count, and print the start report. */
+async function saveCount(skill: string, entries: Entry[], dry: boolean) {
+  let connections: number;
+  try {
+    connections = await readCount();
+  } catch (e) {
+    die(e instanceof Error ? e.message : String(e));
+  }
+  const before = entries[latest(entries, e => e.connections !== undefined)];
+  const entry: Entry = { ts: new Date().toISOString(), skill, connections };
+  if (!dry) await appendFile(HISTORY, `${JSON.stringify(entry)}\n`);
+  console.log(report(connections, before) + (dry ? " (dry run, not saved)" : ""));
+}
+
+/** After a run: add the invites it sent to the line its count started. */
+async function saveSent(skill: string, arg: string, lines: string[], entries: Entry[], dry: boolean) {
+  if (!/^\d+$/.test(arg)) die(`--sent takes the number of invites the run sent, not "${arg}"`);
+  const sent = Number(arg);
+  const note = dry ? " (dry run, not saved)" : "";
+  const i = latest(entries, e => e.skill === skill);
+  const run = entries[i];
+  if (run && run.sent === undefined && Date.now() - Date.parse(run.ts) < RUN_HOURS * 3_600_000) {
+    lines[i] = JSON.stringify({ ...run, sent });
+    if (!dry) await Bun.write(HISTORY, `${lines.join("\n")}\n`);
+    console.log(`Saved ${fmt(sent)} invites sent to the ${skill} run of ${when(run.ts)}${note}`);
+    return;
+  }
+  // The count failed at the start of this run, so its invites get a line of their own
+  const entry: Entry = { ts: new Date().toISOString(), skill, sent };
+  if (!dry) await appendFile(HISTORY, `${JSON.stringify(entry)}\n`);
+  console.log(`Saved ${fmt(sent)} invites sent on a line of their own, as this ${skill} run has no count${note}`);
 }
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
-  options: { "dry-run": { type: "boolean" } },
+  options: { sent: { type: "string" }, "dry-run": { type: "boolean" } },
   allowPositionals: true,
 });
-const skill = positionals[0];
-if (!skill || !SKILLS.includes(skill)) die(`usage: bun connections.ts <${SKILLS.join(" | ")}> [--dry-run]`);
-
-const before = await lastEntry();
-let connections: number;
-try {
-  connections = await readCount();
-} catch (e) {
-  die(e instanceof Error ? e.message : String(e));
-}
-const entry: Entry = { ts: new Date().toISOString(), skill, connections };
-if (!values["dry-run"]) await appendFile(HISTORY, `${JSON.stringify(entry)}\n`);
-console.log(report(entry, before) + (values["dry-run"] ? " (dry run, not saved)" : ""));
+const name = positionals[0];
+if (!name || !SKILLS.includes(name)) die(`usage: bun connections.ts <${SKILLS.join(" | ")}> [--sent <invites>] [--dry-run]`);
+const dry = values["dry-run"] ?? false;
+const lines = await history();
+const entries = lines.map(l => JSON.parse(l) as Entry);
+if (values.sent === undefined) await saveCount(name, entries, dry);
+else await saveSent(name, values.sent, lines, entries, dry);

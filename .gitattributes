@@ -1,0 +1,2 @@
+# The LinkedIn run history only grows, so a merge keeps the new lines from both sides
+linkedin-connect/connections.ndjson merge=union
