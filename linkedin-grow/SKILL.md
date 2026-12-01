@@ -48,8 +48,10 @@ Required env vars:
 
 ### 2. Open the grow page
 
-Open your tab at <https://www.linkedin.com/mynetwork/grow/>. If LinkedIn shows a sign-in page,
-ask the user to sign in in that tab of the `ai-skills` browser window, then load the URL again.
+Open a new tab for this run at <https://www.linkedin.com/mynetwork/grow/>: step 5 keeps the run's
+invite count in it, so if `tab.ts open` says `li-grow` already has a tab, close that one first. If
+LinkedIn shows a sign-in page, ask the user to sign in in that tab of the `ai-skills` browser
+window, then load the URL again.
 
 ### 3. Count the connections
 
@@ -111,9 +113,16 @@ Process all cards with this `run`. The modal is a native HTML `<dialog>` element
 async (p, env) => {
   const keywords = ['hr','recruiter','talent','sourcing','hiring','people'];
   // Override with env var if set: split $LINKEDIN_GROW_KEYWORDS by comma
+  const cap = 190; // most invites one run sends: the weekly limit is about 200, and the user sends a few by hand
 
   const atLimit = async () => /invitation limit|weekly limit/i.test(await p.evaluate(() => document.body.innerText));
   const q = s => s.replace(/["\\]/g, '\\$&');
+  // The run's invites so far, in the tab's window.name: it survives step 4's reloads, and a new tab
+  // starts at 0 (sessionStorage keeps nothing on LinkedIn)
+  const total = () => p.evaluate(() => Number(/^liInvitesSent:(\d+)$/.exec(window.name)?.[1] || 0));
+  const addSent = () => p.evaluate(() => {
+    window.name = `liInvitesSent:${Number(/^liInvitesSent:(\d+)$/.exec(window.name)?.[1] || 0) + 1}`;
+  });
   let connected = 0;
   let limitHit = false;
   const failed = [];
@@ -155,6 +164,7 @@ async (p, env) => {
 
   for (const card of cards) {
     if (!card.matches) continue;
+    if (await total() >= cap) break;
 
     const name = card.ariaLabel.slice('Invite '.length, -' to connect'.length);
     const btn = p.locator(`dialog button[aria-label="${q(card.ariaLabel)}"]`).first();
@@ -178,7 +188,7 @@ async (p, env) => {
     if (await atLimit()) { limitHit = true; break; }
 
     // Sent once the card's control turns into "Pending, click to withdraw invitation sent to <name>"
-    if (await p.locator(`dialog [aria-label$="invitation sent to ${q(name)}"]`).count()) connected++;
+    if (await p.locator(`dialog [aria-label$="invitation sent to ${q(name)}"]`).count()) { connected++; await addSent(); }
     else failed.push(name);
   }
 
@@ -197,19 +207,22 @@ async (p, env) => {
 
   const loaded = await p.evaluate(() => new Set(Array.from(document.querySelector('dialog')
     ?.querySelectorAll('a[href*="linkedin.com/in/"]') || []).map(a => a.href.split('?')[0])).size);
-  return { connected, failed, skipped, limitHit, loaded };
+  const runTotal = await total();
+  return { connected, total: runTotal, capped: runTotal >= cap, failed, skipped, limitHit, loaded };
 }
 ```
 
-Run this script again and again (it reads the cards afresh each time) until `limitHit` is true.
-`connected` counts the invites whose card turned into **Pending**, `failed` lists anyone whose
-invite didn't (take a screenshot and say why in the report), `skipped` is the running count of
-people in this modal whose title didn't match, and `loaded` is how many people the modal holds.
+Run this script again and again (it reads the cards afresh each time) until `limitHit` or
+`capped` is true. `connected` counts the invites whose card turned into **Pending**, `total` is
+how many invites this run has sent so far, `capped: true` means it reached the run's cap of 190,
+`failed` lists anyone whose invite didn't go through (take a screenshot and say why in the
+report), `skipped` is the running count of people in this modal whose title didn't match, and
+`loaded` is how many people the modal holds.
 
 When three runs in a row send nothing and `loaded` stays the same, the modal won't load more,
 even when LinkedIn has more suggestions. Run step 4 again: it reloads the page and opens a fresh
 modal, usually with about 12 new people. Keep going batch by batch until step 4 doesn't find the
-section, a whole batch sends nothing, or the limit is hit.
+section, a whole batch sends nothing, the limit is hit or the run is capped.
 
 #### Keyword matching
 
@@ -223,9 +236,8 @@ After each connection attempt, check `document.body.innerText` for text matching
 
 ### 6. Report summary
 
-When done (limit hit or no batches left), close your tab. Save the total invites sent (the
-`connected` of every batch, added up) to the run history, even when it's 0, then commit the
-history and push it:
+When done (limit hit, run capped or no batches left), close your tab. Save the total invites sent
+(the last `total`) to the run history, even when it's 0, then commit the history and push it:
 
 ```bash
 bun <skills dir>/linkedin-connect/connections.ts linkedin-grow --sent <total sent>
@@ -240,6 +252,7 @@ again. Then report:
 - Total connections sent
 - Total people skipped (title did not match): the last `skipped` of each batch, added up
 - Whether the weekly limit was hit
+- Whether the run stopped at its cap of 190
 - Whether the run stopped because LinkedIn didn't show the location's section
 - Anyone in `failed`, and any errors or unexpected behaviour
 
@@ -247,6 +260,8 @@ again. Then report:
 
 - Do **not** click "Add a note": always use "Send without a note".
 - Do **not** interact with "Pending", "Message", "Follow", or "View profile" buttons.
+- Each run stops at 190 invites (`cap` in step 5's script): LinkedIn's weekly limit is about 200,
+  and the user sends a few invites by hand. linkedin-connect counts against the same limit.
 - The people are shown inside a **modal dialog** opened by "Show all", not on a separate page.
 - The modal is a native HTML `<dialog>` element. Use `document.querySelector('dialog')`, **not** `[role="dialog"]`.
 - Connect buttons inside the modal: `button[aria-label*="Invite"][aria-label*="to connect"]`.
