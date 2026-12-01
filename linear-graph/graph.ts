@@ -244,9 +244,9 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
       const waitsOn = (blockers.get(ticket.identifier) ?? [])
         .map((identifier) => graph.tickets.get(identifier))
         .filter((blocker): blocker is Ticket => blocker !== undefined)
-        .map((blocker) => `<a href="${html(blocker.url)}">${html(blocker.identifier)}</a>`)
+        .map((blocker) => `<a href="${html(blocker.url)}" target="_blank" rel="noopener">${html(blocker.identifier)}</a>`)
         .join(", ");
-      return `<tr><td><a href="${html(ticket.url)}">${html(ticket.identifier)}</a> ${html(ticket.title)}</td><td><span class="pill ${status}">${html(ticket.state.name)}</span></td><td>${html(ticket.assignee?.name ?? "Unassigned")}</td><td>${waitsOn || "Nothing"}</td></tr>`;
+      return `<tr><td><a href="${html(ticket.url)}" target="_blank" rel="noopener">${html(ticket.identifier)}</a> ${html(ticket.title)}</td><td><span class="pill ${status}">${html(ticket.state.name)}</span></td><td>${html(ticket.assignee?.name ?? "Unassigned")}</td><td>${waitsOn || "Nothing"}</td></tr>`;
     })
     .join("\n");
 
@@ -314,6 +314,16 @@ ${rows}
     </table>
   </section>
 </main>
+<script>
+const graph = document.querySelector(".graph");
+const openInNewTab = () =>
+  graph.querySelectorAll("a:not([target])").forEach((link) => {
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener");
+  });
+new MutationObserver(openInNewTab).observe(graph, { childList: true, subtree: true });
+openInNewTab();
+</script>
 `;
 }
 
