@@ -1,0 +1,10 @@
+{
+  "presets": {
+    "example": {
+      "projectId": "<Linear project id>",
+      "milestonePrefix": "Wave 1",
+      "title": "Example project map",
+      "artifactUrl": "https://claude.ai/artifact/<id>"
+    }
+  }
+}

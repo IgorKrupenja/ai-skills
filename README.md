@@ -101,6 +101,14 @@ In tools without subagents, it searches the shops one at a time instead.
 | ---------------- | ------------------------------------------- |
 | `BOOKMARKS_FILE` | Path to the Chromium/Vivaldi bookmarks JSON |
 
+### linear-graph
+
+Draw the open Linear tickets assigned to you in one project milestone, with the tickets that block them, as a dependency graph published as an Artifact, and refresh it in place later. Each preset in `linear-graph/state.json` names a project, a milestone prefix and its Artifact.
+
+| Variable         | Description                                                       |
+| ---------------- | ----------------------------------------------------------------- |
+| `LINEAR_API_KEY` | Linear personal API key, from the environment or `~/.claude/.env` |
+
 ### screenshot
 
 Take a screenshot of a web page and send it to the user. It always captures only the visible viewport, since full-page shots of long pages are too big to download in a chat. Uses the repo's browser, in a background tab of its own. No env vars.

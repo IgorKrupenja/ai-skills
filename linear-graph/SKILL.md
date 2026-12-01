@@ -1,0 +1,32 @@
+---
+name: linear-graph
+description: Draw or refresh a dependency graph of Linear tickets (their blocking relations) as a claude.ai Artifact page. Use when the user asks to draw, redraw, refresh or update the graph or dependency map of their tickets in a Linear project or milestone, such as one wave of a migration.
+---
+
+# Linear graph
+
+Renders the open tickets assigned to the user in one Linear project milestone, plus the open tickets of other people that block them, as a Mermaid graph that shows direct blockers only, with a table of the same tickets and their links below it. Each preset keeps one Artifact, republished in place so its link never changes.
+
+## Run
+
+Run every command from this skill's folder with Bun.
+
+1. `bun graph.ts list` shows the presets: name, page title, milestone prefix and Artifact link.
+2. `bun graph.ts render <preset>` reads Linear and writes the page. It prints `HTML <path>` and `ARTIFACT_URL <url or none>`.
+3. Publish the page with the Artifact tool:
+   - With a link: read the Artifact first (`action: "read"` with that `url`), then publish the `HTML` path with that `url`, so the link stays the same.
+   - Without one: publish the `HTML` path with `icon: "chart"` and a one-sentence `description`, then save the new link with `bun graph.ts set-url <preset> <url>`.
+4. Give the user the Artifact link.
+
+To graph another project or milestone, add a preset first:
+
+```bash
+bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone name prefix>" --title "<page title>"
+```
+
+## Notes
+
+- `LINEAR_API_KEY` comes from the environment, else from `~/.claude/.env`.
+- `state.json` (the presets and their Artifact links) and `out/` are git-ignored and stay on this machine. `state.example.json` shows the shape.
+- Colors: in progress for Linear's started states, waiting on others for someone else's ticket or the Blocked state, to do for the rest.
+- A blocker that is done or canceled drops out, and so does someone else's ticket that only waits on the user's tickets.

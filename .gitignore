@@ -21,3 +21,5 @@ social-calendar/state.json
 social-calendar/kokandus.json
 linkedin-connect/connections.ndjson
 fashion-hunt/data/
+linear-graph/state.json
+linear-graph/out/
