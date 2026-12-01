@@ -46,11 +46,11 @@ interface Ticket {
   assignee: { isMe: boolean; name: string } | null;
 }
 
-type Status = "progress" | "waiting" | "todo";
+type Status = "progress" | "blocked" | "todo";
 
 const STATUS_LABEL: Record<Status, string> = {
-  progress: "In progress",
-  waiting: "Blocked",
+  progress: "In progress or later",
+  blocked: "Blocked",
   todo: "To do",
 };
 
@@ -90,10 +90,11 @@ async function gql<T>(key: string, query: string, variables: Record<string, unkn
   return body.data;
 }
 
-const isDone = (ticket: Ticket) => ticket.state.type === "completed" || ticket.state.type === "canceled";
+const DONE_TYPES = ["completed", "canceled", "duplicate"];
+const isDone = (ticket: Ticket) => DONE_TYPES.includes(ticket.state.type);
 
 function statusOf(ticket: Ticket): Status {
-  if (ticket.state.name === "Blocked") return "waiting";
+  if (ticket.state.name === "Blocked") return "blocked";
   return ticket.state.type === "started" ? "progress" : "todo";
 }
 
@@ -118,7 +119,7 @@ async function loadGraph(key: string, preset: Preset) {
   do {
     const page: IssuesPage = await gql<IssuesPage>(
       key,
-      `query($id: String!, $after: String) { viewer { name } project(id: $id) { name issues(first: 100, after: $after, filter: { ${assigneeFilter}state: { type: { nin: ["completed", "canceled"] } } }) { nodes { ${TICKET_FIELDS} projectMilestone { name } } pageInfo { hasNextPage endCursor } } } }`,
+      `query($id: String!, $after: String) { viewer { name } project(id: $id) { name issues(first: 100, after: $after, filter: { ${assigneeFilter}state: { type: { nin: ${JSON.stringify(DONE_TYPES)} } } }) { nodes { ${TICKET_FIELDS} projectMilestone { name } } pageInfo { hasNextPage endCursor } } } }`,
       { id: preset.projectId, after },
     );
     projectName = page.project.name;
@@ -219,8 +220,8 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
     preset.team || dashed(ticket) ? ` (${ticket.assignee?.name.split(" ")[0] ?? "unassigned"})` : "";
   const mermaid = [
     "flowchart TD",
-    "  classDef progress fill:#E1F5EE,stroke:#0F6E56,color:#04342C",
-    "  classDef waiting fill:#FAEEDA,stroke:#854F0B,color:#412402",
+    "  classDef progress fill:#EAF3DE,stroke:#3B6D11,color:#173404",
+    "  classDef blocked fill:#FCEBEB,stroke:#A32D2D,color:#501313",
     "  classDef todo fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A",
     "  classDef others stroke-dasharray:6 4",
     ...order.map(
@@ -259,8 +260,8 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
 /* One column: header with legend, the graph, then the ticket table */
 :root {
   --bg: #f6f7f4; --surface: #ffffff; --fg: #1d221e; --muted: #5b635c; --line: #dce0d9; --link: #0f6e56;
-  --progress-bg: #e1f5ee; --progress-fg: #04342c; --progress-line: #0f6e56;
-  --waiting-bg: #faeeda; --waiting-fg: #412402; --waiting-line: #854f0b;
+  --progress-bg: #eaf3de; --progress-fg: #173404; --progress-line: #3b6d11;
+  --blocked-bg: #fcebeb; --blocked-fg: #501313; --blocked-line: #a32d2d;
   --todo-bg: #f1efe8; --todo-fg: #2c2c2a; --todo-line: #5f5e5a;
   --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --body: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -287,7 +288,7 @@ td:first-child { min-width: 260px; }
 a { color: var(--link); font-weight: 500; }
 .pill { display: inline-block; white-space: nowrap; padding: 1px 9px; border-radius: 999px; font-size: 12px; border: 1px solid; }
 .progress { background: var(--progress-bg); color: var(--progress-fg); border-color: var(--progress-line); }
-.waiting { background: var(--waiting-bg); color: var(--waiting-fg); border-color: var(--waiting-line); }
+.blocked { background: var(--blocked-bg); color: var(--blocked-fg); border-color: var(--blocked-line); }
 .todo { background: var(--todo-bg); color: var(--todo-fg); border-color: var(--todo-line); }
 </style>
 <main class="wrap">
