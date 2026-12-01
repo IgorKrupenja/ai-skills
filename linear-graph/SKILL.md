@@ -5,7 +5,7 @@ description: Draw or refresh a dependency graph of Linear tickets (their blockin
 
 # Linear graph
 
-Renders the open tickets assigned to the user in one Linear project milestone, plus the open tickets of other people that block them, as a Mermaid graph that shows direct blockers only, with a table of the same tickets and their links below it. Each preset keeps one Artifact, republished in place so its link never changes.
+Renders the open tickets assigned to the user in one Linear project milestone (with `--others` on the preset, everyone's, leaving out other people's backlog), plus the open tickets that block them, as a Mermaid graph that shows direct blockers only, with a table of the same tickets and their links below it. Each preset keeps one Artifact, republished in place so its link never changes.
 
 ## Run
 
@@ -21,12 +21,13 @@ Run every command from this skill's folder with Bun.
 To graph another project or milestone, add a preset first:
 
 ```bash
-bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone name prefix>" --title "<page title>"
+bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone name prefix>" --title "<page title>" [--others]
 ```
 
 ## Notes
 
 - `LINEAR_API_KEY` comes from the environment, else from `~/.claude/.env`.
 - `state.json` (the presets and their Artifact links) and `out/` are git-ignored and stay on this machine. `state.example.json` shows the shape.
-- Colors: in progress for Linear's started states, waiting on others for someone else's ticket or the Blocked state, to do for the rest.
+- Colors: in progress for Linear's started states, blocked for the Blocked state, to do for the rest. A dashed box is someone else's ticket, with the owner's first name in its label.
+- Running `add` again for an existing preset updates it and keeps its Artifact link.
 - A blocker that is done or canceled drops out, and so does someone else's ticket that only waits on the user's tickets.

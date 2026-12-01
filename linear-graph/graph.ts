@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 /**
  * Draws the blocking relations between Linear tickets as an HTML page to publish as a claude.ai
- * artifact: a Mermaid graph of the open tickets assigned to you in one project milestone, plus the
- * tickets of other people that block them, and a table of the same tickets with their links.
+ * artifact: a Mermaid graph of the open tickets assigned to you in one project milestone (with --others,
+ * everyone's, leaving out other people's backlog), plus the tickets that block them, and a table of the
+ * same tickets with their links.
  *
  *     bun graph.ts list
- *     bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title>
+ *     bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--others]
  *     bun graph.ts render <preset> [--out <file.html>]
  *     bun graph.ts set-url <preset> <artifact url>
  *
@@ -21,7 +22,7 @@ const API = "https://api.linear.app/graphql";
 
 const USAGE = `usage:
   bun graph.ts list
-  bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title>
+  bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--others]
   bun graph.ts render <preset> [--out <file.html>]
   bun graph.ts set-url <preset> <artifact url>`;
 
@@ -29,6 +30,7 @@ interface Preset {
   projectId: string;
   milestonePrefix: string;
   title: string;
+  others?: boolean;
   artifactUrl?: string;
 }
 
@@ -48,7 +50,7 @@ type Status = "progress" | "waiting" | "todo";
 
 const STATUS_LABEL: Record<Status, string> = {
   progress: "In progress",
-  waiting: "Waiting on others",
+  waiting: "Blocked",
   todo: "To do",
 };
 
@@ -91,9 +93,11 @@ async function gql<T>(key: string, query: string, variables: Record<string, unkn
 const isDone = (ticket: Ticket) => ticket.state.type === "completed" || ticket.state.type === "canceled";
 
 function statusOf(ticket: Ticket): Status {
-  if (!ticket.assignee?.isMe || ticket.state.name === "Blocked") return "waiting";
+  if (ticket.state.name === "Blocked") return "waiting";
   return ticket.state.type === "started" ? "progress" : "todo";
 }
+
+const isMine = (ticket: Ticket) => ticket.assignee?.isMe === true;
 
 async function loadGraph(key: string, preset: Preset) {
   type IssuesPage = {
@@ -106,20 +110,23 @@ async function loadGraph(key: string, preset: Preset) {
       };
     };
   };
-  const mine = new Map<string, Ticket>();
+  const included = new Map<string, Ticket>();
+  const assigneeFilter = preset.others ? "" : "assignee: { isMe: { eq: true } }, ";
   let after: string | null = null;
   let projectName: string | undefined;
   let viewerName: string | undefined;
   do {
     const page: IssuesPage = await gql<IssuesPage>(
       key,
-      `query($id: String!, $after: String) { viewer { name } project(id: $id) { name issues(first: 100, after: $after, filter: { assignee: { isMe: { eq: true } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { ${TICKET_FIELDS} projectMilestone { name } } pageInfo { hasNextPage endCursor } } } }`,
+      `query($id: String!, $after: String) { viewer { name } project(id: $id) { name issues(first: 100, after: $after, filter: { ${assigneeFilter}state: { type: { nin: ["completed", "canceled"] } } }) { nodes { ${TICKET_FIELDS} projectMilestone { name } } pageInfo { hasNextPage endCursor } } } }`,
       { id: preset.projectId, after },
     );
     projectName = page.project.name;
     viewerName = page.viewer.name;
     for (const ticket of page.project.issues.nodes) {
-      if (ticket.projectMilestone?.name.startsWith(preset.milestonePrefix)) mine.set(ticket.identifier, ticket);
+      if (!ticket.projectMilestone?.name.startsWith(preset.milestonePrefix)) continue;
+      if (!isMine(ticket) && ticket.state.type === "backlog") continue;
+      included.set(ticket.identifier, ticket);
     }
     after = page.project.issues.pageInfo.hasNextPage ? page.project.issues.pageInfo.endCursor : null;
   } while (after);
@@ -130,9 +137,9 @@ async function loadGraph(key: string, preset: Preset) {
       inverseRelations: { nodes: { type: string; issue: Ticket }[] };
     };
   };
-  const others = new Map<string, Ticket>();
+  const outside = new Map<string, Ticket>();
   const edges = new Map<string, [string, string]>();
-  for (const identifier of mine.keys()) {
+  for (const identifier of included.keys()) {
     const { issue } = await gql<Relations>(
       key,
       `query($id: String!) { issue(id: $id) { relations(first: 100) { nodes { type relatedIssue { ${TICKET_FIELDS} } } } inverseRelations(first: 100) { nodes { type issue { ${TICKET_FIELDS} } } } } }`,
@@ -140,19 +147,19 @@ async function loadGraph(key: string, preset: Preset) {
     );
     for (const relation of issue.relations.nodes) {
       const blocked = relation.relatedIssue.identifier;
-      if (relation.type === "blocks" && mine.has(blocked)) edges.set(`${identifier}>${blocked}`, [identifier, blocked]);
+      if (relation.type === "blocks" && included.has(blocked)) edges.set(`${identifier}>${blocked}`, [identifier, blocked]);
     }
     for (const relation of issue.inverseRelations.nodes) {
       const blocker = relation.issue;
       if (relation.type !== "blocks" || isDone(blocker)) continue;
-      if (!mine.has(blocker.identifier)) others.set(blocker.identifier, blocker);
+      if (!included.has(blocker.identifier)) outside.set(blocker.identifier, blocker);
       edges.set(`${blocker.identifier}>${identifier}`, [blocker.identifier, identifier]);
     }
   }
   return {
     projectName: projectName ?? preset.projectId,
     viewerName: viewerName ?? "you",
-    tickets: new Map([...mine, ...others]),
+    tickets: new Map([...included, ...outside]),
     edges: [...edges.values()],
   };
 }
@@ -207,17 +214,24 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
   const blockers = new Map<string, string[]>();
   for (const [from, to] of graph.edges) blockers.set(to, [...(blockers.get(to) ?? []), from]);
 
+  const owner = (ticket: Ticket) =>
+    isMine(ticket) ? "" : ` (${ticket.assignee?.name.split(" ")[0] ?? "unassigned"})`;
   const mermaid = [
     "flowchart TD",
     "  classDef progress fill:#E1F5EE,stroke:#0F6E56,color:#04342C",
     "  classDef waiting fill:#FAEEDA,stroke:#854F0B,color:#412402",
     "  classDef todo fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A",
+    "  classDef others stroke-dasharray:6 4",
     ...order.map(
       (ticket) =>
-        `  ${mermaidId(ticket.identifier)}["${mermaidLabel(`${ticket.identifier} · ${ticket.title}`)}"]:::${statusOf(ticket)}`,
+        `  ${mermaidId(ticket.identifier)}["${mermaidLabel(`${ticket.identifier} · ${ticket.title}${owner(ticket)}`)}"]:::${statusOf(ticket)}`,
     ),
+    ...order.filter((ticket) => !isMine(ticket)).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
     ...reduced.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
   ].join("\n");
+  const scope = preset.others
+    ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, leaving out other people's backlog, with the tickets that block them.`
+    : `Open tickets assigned to ${graph.viewerName} in ${graph.projectName}, milestone ${preset.milestonePrefix}, with the tickets that block them.`;
 
   const rows = order
     .map((ticket) => {
@@ -261,6 +275,7 @@ h1 { font-family: var(--display); font-weight: 500; font-size: 28px; line-height
 .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; font-size: 13px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid; }
+.legend i.others { border: 1px dashed var(--muted); background: transparent; }
 .graph { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; }
 .graph pre { margin: 0; }
 .table-wrap { overflow-x: auto; }
@@ -277,8 +292,8 @@ a { color: var(--link); font-weight: 500; }
 <main class="wrap">
   <header>
     <h1>${html(preset.title)}</h1>
-    <p class="meta">Open tickets assigned to ${html(graph.viewerName)} in ${html(graph.projectName)}, milestone ${html(preset.milestonePrefix)}, with the tickets that block them. Arrows point to what waits and show direct blockers only. Updated ${html(updated)}, Helsinki time.</p>
-    <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}</div>
+    <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only. Updated ${html(updated)}, Helsinki time.</p>
+    <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}<span><i class="others"></i>Someone else's ticket</span></div>
   </header>
   <section class="graph" aria-label="Dependency graph">
     <pre class="mermaid">
@@ -305,6 +320,7 @@ async function main() {
       project: { type: "string" },
       milestone: { type: "string" },
       title: { type: "string" },
+      others: { type: "boolean" },
       out: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
@@ -326,9 +342,16 @@ async function main() {
 
   if (command === "add") {
     if (!values.project || !values.milestone || !values.title) throw new Error(`add needs --project, --milestone and --title.\n${USAGE}`);
-    state.presets[name] = { projectId: values.project, milestonePrefix: values.milestone, title: values.title };
+    const previous = state.presets[name];
+    state.presets[name] = {
+      projectId: values.project,
+      milestonePrefix: values.milestone,
+      title: values.title,
+      others: values.others === true,
+      ...(previous?.artifactUrl ? { artifactUrl: previous.artifactUrl } : {}),
+    };
     await writeState(state);
-    console.log(`Added ${name}`);
+    console.log(previous ? `Updated ${name}` : `Added ${name}`);
     return;
   }
 
