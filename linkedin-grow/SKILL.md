@@ -6,7 +6,7 @@ allowed-tools: Bash, Read
 
 # LinkedIn Grow Skill
 
-Send connection requests (without a note) to people in LinkedIn's "People you may know" modal on the grow page, filtered by configurable job title keywords.
+Send connection requests (without a note) to people in LinkedIn's "People you may know in <location>" modal on the grow page, filtered by configurable job title keywords.
 
 ## Browser
 
@@ -67,36 +67,40 @@ the user that line right away: it's the start report.
 ### 4. Open the "People you may know" modal
 
 Look for the section **"People you may know in $LINKEDIN_GROW_LOCATION"**. It loads further down
-the page, sometimes only after **Load more**. If it doesn't show up, use **"People you may know
-based on your recent activity"** instead (in November 2026 only that one appeared). Each section
-has a **Show all** link that opens a modal with all its suggestions. The page scrolls inside
-`<main>`, not the window, so `p.mouse.wheel` doesn't move it. This `run` loads the grow page and
-does all of that, so step 5 also uses it to fetch a fresh batch (put `$LINKEDIN_GROW_LOCATION` in
-`location`):
+the page, usually after the first scroll, and its **Show all** link opens a modal with all its
+suggestions. LinkedIn picks which "People you may know" sections each page load shows and
+sometimes leaves this one out, so this `run` reloads the page up to 5 times until it appears.
+Never fall back to another section, such as "based on your recent activity": those aren't tied to
+the location, and on 2026-11-30 that sent 195 invites to HR people all over the world. The page
+scrolls inside `<main>`, not the window, so `p.mouse.wheel` doesn't move it. Step 5 also uses this
+`run` to fetch a fresh batch (put `$LINKEDIN_GROW_LOCATION` in `location`):
 
 ```js
 async (p, env) => {
-  await p.goto('https://www.linkedin.com/mynetwork/grow/', { waitUntil: 'domcontentloaded' });
-  await p.waitForTimeout(4000);
   const location = 'Tallinn Metropolitan Area';
-  const sections = [`People you may know in ${location}`, 'People you may know based on your recent activity'];
-  const showAll = h => p.locator(`[aria-label="Show all suggestions for ${h}"]`);
-  for (let i = 0; i < 6 && !(await showAll(sections[0]).count()); i++) {
-    await p.evaluate(() => { const m = document.querySelector('main'); m ? m.scrollTop += 3000 : window.scrollBy(0, 3000); });
-    await p.waitForTimeout(1500);
-    const more = p.getByRole('button', { name: 'Load more', exact: true });
-    if (await more.count()) { await more.first().evaluate(b => b.click()); await p.waitForTimeout(2500); }
-  }
-  for (const h of sections) {
-    if (await showAll(h).count()) {
-      await showAll(h).first().evaluate(b => b.click());
+  const section = `People you may know in ${location}`;
+  const showAll = p.locator(`[aria-label="Show all suggestions for ${section}"]`);
+  for (let load = 1; load <= 5; load++) {
+    await p.goto('https://www.linkedin.com/mynetwork/grow/', { waitUntil: 'domcontentloaded' });
+    await p.waitForTimeout(4000);
+    for (let i = 0; i < 6 && !(await showAll.count()); i++) {
+      await p.evaluate(() => { const m = document.querySelector('main'); m ? m.scrollTop += 3000 : window.scrollBy(0, 3000); });
+      await p.waitForTimeout(1500);
+      const more = p.getByRole('button', { name: 'Load more', exact: true });
+      if (await more.count()) { await more.first().evaluate(b => b.click()); await p.waitForTimeout(2500); }
+    }
+    if (await showAll.count()) {
+      await showAll.first().evaluate(b => b.click());
       await p.waitForTimeout(3000);
-      return `opened: ${h}`;
+      return `opened: ${section} (page load ${load})`;
     }
   }
-  return 'no People you may know section found';
+  return `no "${section}" section in 5 page loads`;
 }
 ```
+
+If it returns `no "People you may know in ..." section`, stop and tell the user that LinkedIn isn't
+showing the section right now, so they should run the skill again later.
 
 ### 5. Process the cards
 
@@ -204,8 +208,8 @@ people in this modal whose title didn't match, and `loaded` is how many people t
 
 When three runs in a row send nothing and `loaded` stays the same, the modal won't load more,
 even when LinkedIn has more suggestions. Run step 4 again: it reloads the page and opens a fresh
-modal, usually with about 12 new people. Keep going batch by batch until step 4 finds no section,
-a whole batch sends nothing, or the limit is hit.
+modal, usually with about 12 new people. Keep going batch by batch until step 4 doesn't find the
+section, a whole batch sends nothing, or the limit is hit.
 
 #### Keyword matching
 
@@ -236,6 +240,7 @@ again. Then report:
 - Total connections sent
 - Total people skipped (title did not match): the last `skipped` of each batch, added up
 - Whether the weekly limit was hit
+- Whether the run stopped because LinkedIn didn't show the location's section
 - Anyone in `failed`, and any errors or unexpected behaviour
 
 ## Notes
