@@ -28,6 +28,6 @@ bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone 
 
 - `LINEAR_API_KEY` comes from the environment, else from `~/.claude/.env`.
 - `state.json` (the presets and their Artifact links) and `out/` are git-ignored and stay on this machine. `state.example.json` shows the shape.
-- Colors: green for Linear's started states (in progress, in review and everything after it), red for the Blocked state, gray for the rest. Done, canceled and duplicate tickets drop out. Without `--team`, a dashed box is someone else's ticket, with the owner's first name in its label.
+- Colors: green for Linear's started states (in progress, in review and everything after it), red for the Blocked state, gray for the rest. Done, canceled and duplicate tickets drop out. Without `--team`, a dashed box is someone else's ticket. Those boxes, and every box with `--team`, open with the owner's first name in bold.
 - Running `add` again for an existing preset updates it and keeps its Artifact link.
 - A blocker that is done or canceled drops out, and so does someone else's ticket that only waits on the user's tickets.

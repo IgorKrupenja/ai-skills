@@ -216,8 +216,10 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
   for (const [from, to] of graph.edges) blockers.set(to, [...(blockers.get(to) ?? []), from]);
 
   const dashed = (ticket: Ticket) => !preset.team && !isMine(ticket);
-  const owner = (ticket: Ticket) =>
-    preset.team || dashed(ticket) ? ` (${ticket.assignee?.name.split(" ")[0] ?? "unassigned"})` : "";
+  const ownerLine = (ticket: Ticket) =>
+    preset.team || dashed(ticket)
+      ? `<b>${mermaidLabel(ticket.assignee?.name.split(" ")[0] ?? "Unassigned")}</b><br/>`
+      : "";
   const mermaid = [
     "flowchart TD",
     "  classDef progress fill:#EAF3DE,stroke:#3B6D11,color:#173404",
@@ -226,13 +228,13 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
     "  classDef others stroke-dasharray:6 4",
     ...order.map(
       (ticket) =>
-        `  ${mermaidId(ticket.identifier)}["${mermaidLabel(`${ticket.identifier} · ${ticket.title}${owner(ticket)}`)}"]:::${statusOf(ticket)}`,
+        `  ${mermaidId(ticket.identifier)}["${ownerLine(ticket)}${mermaidLabel(`${ticket.identifier} · ${ticket.title}`)}"]:::${statusOf(ticket)}`,
     ),
     ...order.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
     ...reduced.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
   ].join("\n");
   const scope = preset.team
-    ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, outside the backlog, with the tickets that block them. Each box names its owner.`
+    ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, outside the backlog, with the tickets that block them. Each box opens with its owner's name.`
     : `Open tickets assigned to ${graph.viewerName} in ${graph.projectName}, milestone ${preset.milestonePrefix}, with the tickets that block them.`;
 
   const rows = order
