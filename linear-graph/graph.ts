@@ -232,6 +232,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
     ),
     ...order.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
     ...reduced.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
+    ...order.map((ticket) => `  click ${mermaidId(ticket.identifier)} href "${ticket.url}" _blank`),
   ].join("\n");
   const scope = preset.team
     ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, outside the backlog, with the tickets that block them. Each box opens with its owner's name.`
