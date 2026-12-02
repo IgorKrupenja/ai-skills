@@ -42,19 +42,22 @@ interface Ticket {
   identifier: string;
   title: string;
   url: string;
-  state: { name: string; type: string };
+  state: { name: string; type: string; position: number; team: { key: string } };
   assignee: { isMe: boolean; name: string } | null;
 }
 
-type Status = "progress" | "blocked" | "todo";
+type Status = "progress" | "shipped" | "blocked" | "todo";
 
 const STATUS_LABEL: Record<Status, string> = {
-  progress: "In progress or later",
+  progress: "In progress",
+  shipped: "To deploy or later",
   blocked: "Blocked",
   todo: "To do",
 };
 
-const TICKET_FIELDS = "identifier title url state { name type } assignee { isMe name }";
+const SHIPPED_FROM_STATE = "To Deploy";
+
+const TICKET_FIELDS = "identifier title url state { name type position team { key } } assignee { isMe name }";
 
 async function readState(): Promise<State> {
   const file = Bun.file(STATE_FILE);
@@ -93,9 +96,11 @@ async function gql<T>(key: string, query: string, variables: Record<string, unkn
 const DONE_TYPES = ["completed", "canceled", "duplicate"];
 const isDone = (ticket: Ticket) => DONE_TYPES.includes(ticket.state.type);
 
-function statusOf(ticket: Ticket): Status {
+function statusOf(ticket: Ticket, shippedFrom: ReadonlyMap<string, number>): Status {
   if (ticket.state.name === "Blocked") return "blocked";
-  return ticket.state.type === "started" ? "progress" : "todo";
+  if (ticket.state.type !== "started") return "todo";
+  const pivot = shippedFrom.get(ticket.state.team.key);
+  return pivot !== undefined && ticket.state.position >= pivot ? "shipped" : "progress";
 }
 
 const isMine = (ticket: Ticket) => ticket.assignee?.isMe === true;
@@ -157,11 +162,24 @@ async function loadGraph(key: string, preset: Preset) {
       edges.set(`${blocker.identifier}>${identifier}`, [blocker.identifier, identifier]);
     }
   }
+  const tickets = new Map([...included, ...outside]);
+  type Teams = { teams: { nodes: { key: string; states: { nodes: { name: string; position: number }[] } }[] } };
+  const { teams } = await gql<Teams>(
+    key,
+    `query($keys: [String!]) { teams(filter: { key: { in: $keys } }) { nodes { key states { nodes { name position } } } } }`,
+    { keys: [...new Set([...tickets.values()].map((ticket) => ticket.state.team.key))] },
+  );
+  const shippedFrom = new Map<string, number>();
+  for (const team of teams.nodes) {
+    const pivot = team.states.nodes.find((state) => state.name === SHIPPED_FROM_STATE);
+    if (pivot) shippedFrom.set(team.key, pivot.position);
+  }
   return {
     projectName: projectName ?? preset.projectId,
     viewerName: viewerName ?? "you",
-    tickets: new Map([...included, ...outside]),
+    tickets,
     edges: [...edges.values()],
+    shippedFrom,
   };
 }
 
@@ -215,6 +233,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
   const blockers = new Map<string, string[]>();
   for (const [from, to] of graph.edges) blockers.set(to, [...(blockers.get(to) ?? []), from]);
 
+  const status = (ticket: Ticket) => statusOf(ticket, graph.shippedFrom);
   const dashed = (ticket: Ticket) => !preset.team && !isMine(ticket);
   const ownerLine = (ticket: Ticket) =>
     preset.team || dashed(ticket)
@@ -222,13 +241,14 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
       : "";
   const mermaid = [
     "flowchart TD",
-    "  classDef progress fill:#EAF3DE,stroke:#3B6D11,color:#173404",
+    "  classDef progress fill:#E6F1FB,stroke:#185FA5,color:#042C53",
+    "  classDef shipped fill:#EAF3DE,stroke:#3B6D11,color:#173404",
     "  classDef blocked fill:#FCEBEB,stroke:#A32D2D,color:#501313",
     "  classDef todo fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A",
     "  classDef others stroke-dasharray:6 4",
     ...order.map(
       (ticket) =>
-        `  ${mermaidId(ticket.identifier)}["${ownerLine(ticket)}${mermaidLabel(`${ticket.identifier} · ${ticket.title}`)}"]:::${statusOf(ticket)}`,
+        `  ${mermaidId(ticket.identifier)}["${ownerLine(ticket)}${mermaidLabel(`${ticket.identifier} · ${ticket.title}`)}"]:::${status(ticket)}`,
     ),
     ...order.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
     ...reduced.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
@@ -258,13 +278,13 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
 
   const rows = order
     .map((ticket) => {
-      const status = statusOf(ticket);
+      const pill = status(ticket);
       const waitsOn = (blockers.get(ticket.identifier) ?? [])
         .map((identifier) => graph.tickets.get(identifier))
         .filter((blocker): blocker is Ticket => blocker !== undefined)
         .map((blocker) => `<a href="${html(blocker.url)}" target="_blank" rel="noopener">${html(blocker.identifier)}</a>`)
         .join(", ");
-      return `<tr data-owner="${html(ownerOf(ticket))}"><td><a href="${html(ticket.url)}" target="_blank" rel="noopener">${html(ticket.identifier)}</a> ${html(ticket.title)}</td><td><span class="pill ${status}">${html(ticket.state.name)}</span></td><td>${html(ownerOf(ticket))}</td><td>${waitsOn || "Nothing"}</td></tr>`;
+      return `<tr data-owner="${html(ownerOf(ticket))}"><td><a href="${html(ticket.url)}" target="_blank" rel="noopener">${html(ticket.identifier)}</a> ${html(ticket.title)}</td><td><span class="pill ${pill}">${html(ticket.state.name)}</span></td><td>${html(ownerOf(ticket))}</td><td>${waitsOn || "Nothing"}</td></tr>`;
     })
     .join("\n");
 
@@ -281,7 +301,8 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
 /* One column: header with legend, the graph, then the ticket table */
 :root {
   --bg: #f6f7f4; --surface: #ffffff; --fg: #1d221e; --muted: #5b635c; --line: #dce0d9; --link: #0f6e56;
-  --progress-bg: #eaf3de; --progress-fg: #173404; --progress-line: #3b6d11;
+  --progress-bg: #e6f1fb; --progress-fg: #042c53; --progress-line: #185fa5;
+  --shipped-bg: #eaf3de; --shipped-fg: #173404; --shipped-line: #3b6d11;
   --blocked-bg: #fcebeb; --blocked-fg: #501313; --blocked-line: #a32d2d;
   --todo-bg: #f1efe8; --todo-fg: #2c2c2a; --todo-line: #5f5e5a;
   --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
@@ -313,6 +334,7 @@ td:first-child { min-width: 260px; }
 a { color: var(--link); font-weight: 500; }
 .pill { display: inline-block; white-space: nowrap; padding: 1px 9px; border-radius: 999px; font-size: 12px; border: 1px solid; }
 .progress { background: var(--progress-bg); color: var(--progress-fg); border-color: var(--progress-line); }
+.shipped { background: var(--shipped-bg); color: var(--shipped-fg); border-color: var(--shipped-line); }
 .blocked { background: var(--blocked-bg); color: var(--blocked-fg); border-color: var(--blocked-line); }
 .todo { background: var(--todo-bg); color: var(--todo-fg); border-color: var(--todo-line); }
 </style>
