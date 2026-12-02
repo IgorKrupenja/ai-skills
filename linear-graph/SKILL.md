@@ -30,5 +30,6 @@ bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone 
 - `state.json` (the presets and their Artifact links) and `out/` are git-ignored and stay on this machine. `state.example.json` shows the shape.
 - Colors: green for Linear's started states (in progress, in review and everything after it), red for the Blocked state, gray for the rest. Done, canceled and duplicate tickets drop out. Without `--team`, a dashed box is someone else's ticket. Those boxes, and every box with `--team`, open with the owner's first name in bold.
 - Clicking a box opens its ticket in Linear.
+- With more than one owner on the page, an owner dropdown dims everyone else's boxes and arrows and filters the table. Each browser remembers the last choice.
 - Running `add` again for an existing preset updates it and keeps its Artifact link.
 - A blocker that is done or canceled drops out, and so does someone else's ticket that only waits on the user's tickets.

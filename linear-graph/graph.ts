@@ -238,6 +238,24 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
     ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, outside the backlog, with the tickets that block them. Each box opens with its owner's name.`
     : `Open tickets assigned to ${graph.viewerName} in ${graph.projectName}, milestone ${preset.milestonePrefix}, with the tickets that block them.`;
 
+  const ownerOf = (ticket: Ticket) => ticket.assignee?.name ?? "Unassigned";
+  const ticketCounts = new Map<string, number>();
+  for (const ticket of order) ticketCounts.set(ownerOf(ticket), (ticketCounts.get(ownerOf(ticket)) ?? 0) + 1);
+  const owners = [...ticketCounts.keys()].sort(
+    (a, b) =>
+      Number(a === "Unassigned") - Number(b === "Unassigned") ||
+      (ticketCounts.get(b) ?? 0) - (ticketCounts.get(a) ?? 0) ||
+      a.localeCompare(b),
+  );
+  const filterData = JSON.stringify({
+    owners: Object.fromEntries(order.map((ticket) => [mermaidId(ticket.identifier), ownerOf(ticket)])),
+    edges: reduced.map(([from, to]) => [mermaidId(from), mermaidId(to)]),
+  }).replaceAll("<", "\\u003c");
+  const ownerFilter =
+    owners.length > 1
+      ? `<label class="filter">Owner <select id="owner-filter"><option value="">Everyone</option>${owners.map((owner) => `<option value="${html(owner)}">${html(owner)}</option>`).join("")}</select></label>`
+      : "";
+
   const rows = order
     .map((ticket) => {
       const status = statusOf(ticket);
@@ -246,7 +264,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
         .filter((blocker): blocker is Ticket => blocker !== undefined)
         .map((blocker) => `<a href="${html(blocker.url)}" target="_blank" rel="noopener">${html(blocker.identifier)}</a>`)
         .join(", ");
-      return `<tr><td><a href="${html(ticket.url)}" target="_blank" rel="noopener">${html(ticket.identifier)}</a> ${html(ticket.title)}</td><td><span class="pill ${status}">${html(ticket.state.name)}</span></td><td>${html(ticket.assignee?.name ?? "Unassigned")}</td><td>${waitsOn || "Nothing"}</td></tr>`;
+      return `<tr data-owner="${html(ownerOf(ticket))}"><td><a href="${html(ticket.url)}" target="_blank" rel="noopener">${html(ticket.identifier)}</a> ${html(ticket.title)}</td><td><span class="pill ${status}">${html(ticket.state.name)}</span></td><td>${html(ownerOf(ticket))}</td><td>${waitsOn || "Nothing"}</td></tr>`;
     })
     .join("\n");
 
@@ -281,6 +299,10 @@ h1 { font-family: var(--display); font-weight: 500; font-size: 28px; line-height
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid; }
 .legend i.others { border: 1px dashed var(--muted); background: transparent; }
+.filter { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.filter select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
+.graph g.node, .graph path.flowchart-link { transition: opacity 0.15s; }
+.graph .dimmed { opacity: 0.2; }
 .graph { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; }
 .graph pre { margin: 0; }
 .table-wrap { overflow-x: auto; }
@@ -299,6 +321,7 @@ a { color: var(--link); font-weight: 500; }
     <h1>${html(preset.title)}</h1>
     <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only. Updated ${html(updated)}, Helsinki time.</p>
     <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}${preset.team ? "" : `<span><i class="others"></i>Someone else's ticket</span>`}</div>
+    ${ownerFilter}
   </header>
   <section class="graph" aria-label="Dependency graph">
     <pre class="mermaid">
@@ -314,15 +337,56 @@ ${rows}
     </table>
   </section>
 </main>
+<script type="application/json" id="graph-data">${filterData}</script>
 <script>
 const graph = document.querySelector(".graph");
+const data = JSON.parse(document.getElementById("graph-data").textContent);
+const select = document.getElementById("owner-filter");
+const STORAGE_KEY = "linear-graph-owner";
 const openInNewTab = () =>
   graph.querySelectorAll("a:not([target])").forEach((link) => {
     link.setAttribute("target", "_blank");
     link.setAttribute("rel", "noopener");
   });
-new MutationObserver(openInNewTab).observe(graph, { childList: true, subtree: true });
-openInNewTab();
+const nodeIdOf = (node) => {
+  const start = node.id.indexOf("flowchart-");
+  const end = node.id.lastIndexOf("-");
+  return start === -1 || end <= start ? undefined : node.id.slice(start + "flowchart-".length, end);
+};
+const showOwner = () => {
+  const owner = select ? select.value : "";
+  graph.querySelectorAll("g.node").forEach((node) => {
+    const id = nodeIdOf(node);
+    node.classList.toggle("dimmed", owner !== "" && id !== undefined && data.owners[id] !== owner);
+  });
+  data.edges.forEach(([from, to]) => {
+    const keep = owner === "" || data.owners[from] === owner || data.owners[to] === owner;
+    graph
+      .querySelectorAll('[id*="L_' + from + "_" + to + '_"], [id*="L-' + from + "-" + to + '-"]')
+      .forEach((edge) => edge.classList.toggle("dimmed", !keep));
+  });
+  document.querySelectorAll("tbody tr[data-owner]").forEach((row) => {
+    row.hidden = owner !== "" && row.dataset.owner !== owner;
+  });
+};
+if (select) {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved && [...select.options].some((option) => option.value === saved)) select.value = saved;
+  } catch {}
+  select.addEventListener("change", () => {
+    try {
+      localStorage.setItem(STORAGE_KEY, select.value);
+    } catch {}
+    showOwner();
+  });
+}
+const refresh = () => {
+  openInNewTab();
+  showOwner();
+};
+new MutationObserver(refresh).observe(graph, { childList: true, subtree: true });
+refresh();
 </script>
 `;
 }
