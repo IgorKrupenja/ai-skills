@@ -47,13 +47,14 @@ interface Ticket {
   assignee: { isMe: boolean; name: string } | null;
 }
 
-type Status = "progress" | "shipped" | "blocked" | "todo";
+type Status = "progress" | "shipped" | "blocked" | "ready" | "todo";
 
 const STATUS_LABEL: Record<Status, string> = {
   progress: "In progress",
   shipped: "To deploy or later",
   blocked: "Blocked",
-  todo: "To do",
+  ready: "Ready to start",
+  todo: "To do, waiting",
 };
 
 const SHIPPED_FROM_STATE = "To Deploy";
@@ -99,7 +100,7 @@ const DROPPED_TYPES = ["canceled", "duplicate"];
 const DONE_TYPES = ["completed", ...DROPPED_TYPES];
 const isDone = (ticket: Ticket) => DONE_TYPES.includes(ticket.state.type);
 
-function statusOf(ticket: Ticket, shippedFrom: ReadonlyMap<string, number>): Status {
+function statusOf(ticket: Ticket, shippedFrom: ReadonlyMap<string, number>): Exclude<Status, "ready"> {
   if (ticket.state.name === "Blocked") return "blocked";
   if (ticket.state.type === "completed") return "shipped";
   if (ticket.state.type !== "started") return "todo";
@@ -237,7 +238,16 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
   const blockers = new Map<string, string[]>();
   for (const [from, to] of graph.edges) blockers.set(to, [...(blockers.get(to) ?? []), from]);
 
-  const status = (ticket: Ticket) => statusOf(ticket, graph.shippedFrom);
+  const baseStatus = (ticket: Ticket) => statusOf(ticket, graph.shippedFrom);
+  const status = (ticket: Ticket): Status => {
+    const base = baseStatus(ticket);
+    if (base !== "todo") return base;
+    const waiting = (blockers.get(ticket.identifier) ?? []).some((identifier) => {
+      const blocker = graph.tickets.get(identifier);
+      return blocker !== undefined && baseStatus(blocker) !== "shipped";
+    });
+    return waiting ? "todo" : "ready";
+  };
   const dashed = (ticket: Ticket) => !preset.team && !isMine(ticket);
   const ownerLine = (ticket: Ticket) =>
     preset.team || dashed(ticket)
@@ -314,6 +324,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
   --progress-bg: #e6f1fb; --progress-fg: #042c53; --progress-line: #185fa5;
   --shipped-bg: #eaf3de; --shipped-fg: #173404; --shipped-line: #3b6d11;
   --blocked-bg: #fcebeb; --blocked-fg: #501313; --blocked-line: #a32d2d;
+  --ready-bg: #faeeda; --ready-fg: #412402; --ready-line: #854f0b;
   --todo-bg: #f1efe8; --todo-fg: #2c2c2a; --todo-line: #5f5e5a;
   --graph-line: #5f6368;
   --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
@@ -348,6 +359,7 @@ a { color: var(--link); font-weight: 500; }
 .progress { background: var(--progress-bg); color: var(--progress-fg); border-color: var(--progress-line); }
 .shipped { background: var(--shipped-bg); color: var(--shipped-fg); border-color: var(--shipped-line); }
 .blocked { background: var(--blocked-bg); color: var(--blocked-fg); border-color: var(--blocked-line); }
+.ready { background: var(--ready-bg); color: var(--ready-fg); border-color: var(--ready-line); }
 .todo { background: var(--todo-bg); color: var(--todo-fg); border-color: var(--todo-line); }
 .graph g.node.progress :is(rect, polygon, circle, path) { fill: var(--progress-bg) !important; stroke: var(--progress-line) !important; }
 .graph g.node.progress :is(.nodeLabel, text) { color: var(--progress-fg) !important; fill: var(--progress-fg) !important; }
@@ -355,6 +367,8 @@ a { color: var(--link); font-weight: 500; }
 .graph g.node.shipped :is(.nodeLabel, text) { color: var(--shipped-fg) !important; fill: var(--shipped-fg) !important; }
 .graph g.node.blocked :is(rect, polygon, circle, path) { fill: var(--blocked-bg) !important; stroke: var(--blocked-line) !important; }
 .graph g.node.blocked :is(.nodeLabel, text) { color: var(--blocked-fg) !important; fill: var(--blocked-fg) !important; }
+.graph g.node.ready :is(rect, polygon, circle, path) { fill: var(--ready-bg) !important; stroke: var(--ready-line) !important; }
+.graph g.node.ready :is(.nodeLabel, text) { color: var(--ready-fg) !important; fill: var(--ready-fg) !important; }
 .graph g.node.todo :is(rect, polygon, circle, path) { fill: var(--todo-bg) !important; stroke: var(--todo-line) !important; }
 .graph g.node.todo :is(.nodeLabel, text) { color: var(--todo-fg) !important; fill: var(--todo-fg) !important; }
 .graph .flowchart-link { stroke: var(--graph-line) !important; }
