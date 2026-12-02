@@ -21,7 +21,7 @@ Run every command from this skill's folder with Bun.
 To graph another project or milestone, add a preset first:
 
 ```bash
-bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone name prefix>" --title "<page title>" [--team]
+bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone name prefix>" --title "<page title>" [--team] [--theme <name>]
 ```
 
 ## Notes
@@ -31,5 +31,6 @@ bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone 
 - Colors: blue for Linear's started states before the team's To Deploy state (in progress, in review), green from To Deploy on and for done tickets, red for the Blocked state, gray for the rest. A team without a To Deploy state shows all its started states in blue. Done, canceled and duplicate tickets drop out. Without `--team`, a dashed box is someone else's ticket. Those boxes, and every box with `--team`, open with the owner's first name in bold.
 - Clicking a box opens its ticket in Linear.
 - With more than one owner on the page, an owner dropdown dims everyone else's boxes and arrows and filters the table. Each browser remembers the last choice.
+- `--theme <name>` layers `themes/<name>.css` over the default look; the folder is git-ignored and stays on this machine. A theme sets the page tokens (`--bg`, `--surface`, `--fg`, `--muted`, `--line`, `--link`, `--body`, `--display`, `--graph-line`, and `-bg`, `-fg` and `-line` for each of `--progress`, `--shipped`, `--blocked` and `--todo`, which color both the boxes and the state pills) and may add rules of its own. A Google font `@import` goes first.
 - Running `add` again for an existing preset updates it and keeps its Artifact link.
 - A blocker from outside the milestone drops out once it is done or canceled, and so does someone else's ticket that only waits on the user's tickets.

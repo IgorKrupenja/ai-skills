@@ -22,7 +22,7 @@ const API = "https://api.linear.app/graphql";
 
 const USAGE = `usage:
   bun graph.ts list
-  bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--team]
+  bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--team] [--theme <name>]
   bun graph.ts render <preset> [--out <file.html>]
   bun graph.ts set-url <preset> <artifact url>`;
 
@@ -31,6 +31,7 @@ interface Preset {
   milestonePrefix: string;
   title: string;
   team?: boolean;
+  theme?: string;
   artifactUrl?: string;
 }
 
@@ -224,7 +225,7 @@ const html = (text: string) =>
 const mermaidId = (identifier: string) => identifier.replace(/[^A-Za-z0-9]/g, "_");
 const mermaidLabel = (text: string) => text.replaceAll('"', "#quot;");
 
-function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>): string {
+function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>, themeCss: string): string {
   const reduced = directEdges(graph.edges);
   const layer = layers([...graph.tickets.keys()], reduced);
   const order = [...graph.tickets.values()].sort(
@@ -243,10 +244,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
       : "";
   const mermaid = [
     "flowchart TD",
-    "  classDef progress fill:#E6F1FB,stroke:#185FA5,color:#042C53",
-    "  classDef shipped fill:#EAF3DE,stroke:#3B6D11,color:#173404",
-    "  classDef blocked fill:#FCEBEB,stroke:#A32D2D,color:#501313",
-    "  classDef todo fill:#F1EFE8,stroke:#5F5E5A,color:#2C2C2A",
+    ...(Object.keys(STATUS_LABEL) as Status[]).map((status) => `  classDef ${status} stroke-width:1px`),
     "  classDef others stroke-dasharray:6 4",
     ...order.map(
       (ticket) =>
@@ -301,19 +299,21 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@500&display=swap">
 <style>
 /* One column: header with legend, the graph, then the ticket table */
+@layer defaults {
 :root {
   --bg: #f6f7f4; --surface: #ffffff; --fg: #1d221e; --muted: #5b635c; --line: #dce0d9; --link: #0f6e56;
   --progress-bg: #e6f1fb; --progress-fg: #042c53; --progress-line: #185fa5;
   --shipped-bg: #eaf3de; --shipped-fg: #173404; --shipped-line: #3b6d11;
   --blocked-bg: #fcebeb; --blocked-fg: #501313; --blocked-line: #a32d2d;
   --todo-bg: #f1efe8; --todo-fg: #2c2c2a; --todo-line: #5f5e5a;
+  --graph-line: #5f6368;
   --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --body: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --bg: #131614; --surface: #1b1f1c; --fg: #e6eae5; --muted: #9aa29b; --line: #2d332f; --link: #5dcaa5; color-scheme: dark; }
+  :root:not([data-theme="light"]) { --bg: #131614; --surface: #1b1f1c; --fg: #e6eae5; --muted: #9aa29b; --line: #2d332f; --link: #5dcaa5; --graph-line: #9aa29b; color-scheme: dark; }
 }
-:root[data-theme="dark"] { --bg: #131614; --surface: #1b1f1c; --fg: #e6eae5; --muted: #9aa29b; --line: #2d332f; --link: #5dcaa5; color-scheme: dark; }
+:root[data-theme="dark"] { --bg: #131614; --surface: #1b1f1c; --fg: #e6eae5; --muted: #9aa29b; --line: #2d332f; --link: #5dcaa5; --graph-line: #9aa29b; color-scheme: dark; }
 body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
 .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 24px; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 h1 { font-family: var(--display); font-weight: 500; font-size: 28px; line-height: 1.2; margin: 0; text-wrap: balance; }
@@ -339,7 +339,18 @@ a { color: var(--link); font-weight: 500; }
 .shipped { background: var(--shipped-bg); color: var(--shipped-fg); border-color: var(--shipped-line); }
 .blocked { background: var(--blocked-bg); color: var(--blocked-fg); border-color: var(--blocked-line); }
 .todo { background: var(--todo-bg); color: var(--todo-fg); border-color: var(--todo-line); }
-</style>
+.graph g.node.progress :is(rect, polygon, circle, path) { fill: var(--progress-bg) !important; stroke: var(--progress-line) !important; }
+.graph g.node.progress :is(.nodeLabel, text) { color: var(--progress-fg) !important; fill: var(--progress-fg) !important; }
+.graph g.node.shipped :is(rect, polygon, circle, path) { fill: var(--shipped-bg) !important; stroke: var(--shipped-line) !important; }
+.graph g.node.shipped :is(.nodeLabel, text) { color: var(--shipped-fg) !important; fill: var(--shipped-fg) !important; }
+.graph g.node.blocked :is(rect, polygon, circle, path) { fill: var(--blocked-bg) !important; stroke: var(--blocked-line) !important; }
+.graph g.node.blocked :is(.nodeLabel, text) { color: var(--blocked-fg) !important; fill: var(--blocked-fg) !important; }
+.graph g.node.todo :is(rect, polygon, circle, path) { fill: var(--todo-bg) !important; stroke: var(--todo-line) !important; }
+.graph g.node.todo :is(.nodeLabel, text) { color: var(--todo-fg) !important; fill: var(--todo-fg) !important; }
+.graph .flowchart-link { stroke: var(--graph-line) !important; }
+.graph :is(.marker, marker path) { fill: var(--graph-line) !important; stroke: var(--graph-line) !important; }
+}
+</style>${themeCss ? `\n<style>\n${themeCss.trim()}\n</style>` : ""}
 <main class="wrap">
   <header>
     <h1>${html(preset.title)}</h1>
@@ -424,6 +435,7 @@ async function main() {
       milestone: { type: "string" },
       title: { type: "string" },
       team: { type: "boolean" },
+      theme: { type: "string" },
       out: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
@@ -446,11 +458,13 @@ async function main() {
   if (command === "add") {
     if (!values.project || !values.milestone || !values.title) throw new Error(`add needs --project, --milestone and --title.\n${USAGE}`);
     const previous = state.presets[name];
+    const theme = values.theme ?? previous?.theme;
     state.presets[name] = {
       projectId: values.project,
       milestonePrefix: values.milestone,
       title: values.title,
       team: values.team === true,
+      ...(theme ? { theme } : {}),
       ...(previous?.artifactUrl ? { artifactUrl: previous.artifactUrl } : {}),
     };
     await writeState(state);
@@ -472,7 +486,9 @@ async function main() {
   if (command === "render") {
     const graph = await loadGraph(await apiKey(), preset);
     const out = values.out ?? `${HERE}/out/${name}.html`;
-    await Bun.write(out, renderPage(preset, graph));
+    const themeFile = preset.theme ? Bun.file(`${HERE}/themes/${preset.theme}.css`) : undefined;
+    if (themeFile && !(await themeFile.exists())) throw new Error(`No theme file themes/${preset.theme}.css`);
+    await Bun.write(out, renderPage(preset, graph, themeFile ? await themeFile.text() : ""));
     console.log(`HTML ${out}`);
     console.log(`TICKETS ${graph.tickets.size}`);
     console.log(`ARTIFACT_URL ${preset.artifactUrl ?? "none"}`);
