@@ -93,11 +93,13 @@ async function gql<T>(key: string, query: string, variables: Record<string, unkn
   return body.data;
 }
 
-const DONE_TYPES = ["completed", "canceled", "duplicate"];
+const DROPPED_TYPES = ["canceled", "duplicate"];
+const DONE_TYPES = ["completed", ...DROPPED_TYPES];
 const isDone = (ticket: Ticket) => DONE_TYPES.includes(ticket.state.type);
 
 function statusOf(ticket: Ticket, shippedFrom: ReadonlyMap<string, number>): Status {
   if (ticket.state.name === "Blocked") return "blocked";
+  if (ticket.state.type === "completed") return "shipped";
   if (ticket.state.type !== "started") return "todo";
   const pivot = shippedFrom.get(ticket.state.team.key);
   return pivot !== undefined && ticket.state.position >= pivot ? "shipped" : "progress";
@@ -124,7 +126,7 @@ async function loadGraph(key: string, preset: Preset) {
   do {
     const page: IssuesPage = await gql<IssuesPage>(
       key,
-      `query($id: String!, $after: String) { viewer { name } project(id: $id) { name issues(first: 100, after: $after, filter: { ${assigneeFilter}state: { type: { nin: ${JSON.stringify(DONE_TYPES)} } } }) { nodes { ${TICKET_FIELDS} projectMilestone { name } } pageInfo { hasNextPage endCursor } } } }`,
+      `query($id: String!, $after: String) { viewer { name } project(id: $id) { name issues(first: 100, after: $after, filter: { ${assigneeFilter}state: { type: { nin: ${JSON.stringify(DROPPED_TYPES)} } } }) { nodes { ${TICKET_FIELDS} projectMilestone { name } } pageInfo { hasNextPage endCursor } } } }`,
       { id: preset.projectId, after },
     );
     projectName = page.project.name;
@@ -255,8 +257,8 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
     ...order.map((ticket) => `  click ${mermaidId(ticket.identifier)} href "${ticket.url}" _blank`),
   ].join("\n");
   const scope = preset.team
-    ? `Open tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, outside the backlog, with the tickets that block them. Each box opens with its owner's name.`
-    : `Open tickets assigned to ${graph.viewerName} in ${graph.projectName}, milestone ${preset.milestonePrefix}, with the tickets that block them.`;
+    ? `Tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, done ones included and the backlog left out, with the open tickets that block them. Each box opens with its owner's name.`
+    : `Tickets assigned to ${graph.viewerName} in ${graph.projectName}, milestone ${preset.milestonePrefix}, done ones included, with the open tickets that block them.`;
 
   const ownerOf = (ticket: Ticket) => ticket.assignee?.name ?? "Unassigned";
   const ticketCounts = new Map<string, number>();

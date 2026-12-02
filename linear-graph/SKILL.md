@@ -5,7 +5,7 @@ description: Draw or refresh a dependency graph of Linear tickets (their blockin
 
 # Linear graph
 
-Renders the open tickets assigned to the user in one Linear project milestone (with `--team` on the preset, everyone's outside the backlog, each labelled with its owner, so the page suits sharing), plus the open tickets that block them, as a Mermaid graph that shows direct blockers only, with a table of the same tickets and their links below it. Each preset keeps one Artifact, republished in place so its link never changes.
+Renders the tickets assigned to the user in one Linear project milestone, done ones included and canceled ones left out (with `--team` on the preset, everyone's outside the backlog, each labelled with its owner, so the page suits sharing), plus the open tickets that block them, as a Mermaid graph that shows direct blockers only, with a table of the same tickets and their links below it. Each preset keeps one Artifact, republished in place so its link never changes.
 
 ## Run
 
@@ -28,8 +28,8 @@ bun graph.ts add <preset> --project <Linear project id> --milestone "<milestone 
 
 - `LINEAR_API_KEY` comes from the environment, else from `~/.claude/.env`.
 - `state.json` (the presets and their Artifact links) and `out/` are git-ignored and stay on this machine. `state.example.json` shows the shape.
-- Colors: blue for Linear's started states before the team's To Deploy state (in progress, in review), green from To Deploy on, red for the Blocked state, gray for the rest. A team without a To Deploy state shows all its started states in blue. Done, canceled and duplicate tickets drop out. Without `--team`, a dashed box is someone else's ticket. Those boxes, and every box with `--team`, open with the owner's first name in bold.
+- Colors: blue for Linear's started states before the team's To Deploy state (in progress, in review), green from To Deploy on and for done tickets, red for the Blocked state, gray for the rest. A team without a To Deploy state shows all its started states in blue. Done, canceled and duplicate tickets drop out. Without `--team`, a dashed box is someone else's ticket. Those boxes, and every box with `--team`, open with the owner's first name in bold.
 - Clicking a box opens its ticket in Linear.
 - With more than one owner on the page, an owner dropdown dims everyone else's boxes and arrows and filters the table. Each browser remembers the last choice.
 - Running `add` again for an existing preset updates it and keeps its Artifact link.
-- A blocker that is done or canceled drops out, and so does someone else's ticket that only waits on the user's tickets.
+- A blocker from outside the milestone drops out once it is done or canceled, and so does someone else's ticket that only waits on the user's tickets.
