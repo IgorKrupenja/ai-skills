@@ -355,7 +355,8 @@ th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--lin
 th { font-weight: 500; font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
 td:first-child { min-width: 260px; }
 a { color: var(--link); font-weight: 500; }
-.pill { display: inline-block; white-space: nowrap; padding: 1px 9px; border-radius: 999px; font-size: 12px; border: 1px solid; }
+.pill { display: inline-flex; align-items: center; white-space: nowrap; padding: 1px 9px; border-radius: 999px; font-size: 12px; line-height: 1.4; border: 1px solid; }
+td:nth-child(3) { white-space: nowrap; }
 .progress { background: var(--progress-bg); color: var(--progress-fg); border-color: var(--progress-line); }
 .shipped { background: var(--shipped-bg); color: var(--shipped-fg); border-color: var(--shipped-line); }
 .blocked { background: var(--blocked-bg); color: var(--blocked-fg); border-color: var(--blocked-line); }
