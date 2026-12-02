@@ -57,6 +57,7 @@ const STATUS_LABEL: Record<Status, string> = {
 };
 
 const SHIPPED_FROM_STATE = "To Deploy";
+const WRAP_WIDTH = 300;
 
 const TICKET_FIELDS = "identifier title url state { name type position team { key } } assignee { isMe name }";
 
@@ -243,6 +244,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
       ? `<b>${mermaidLabel(ticket.assignee?.name.split(" ")[0] ?? "Unassigned")}</b><br/>`
       : "";
   const mermaid = [
+    `%%{init: {"flowchart": {"wrappingWidth": ${WRAP_WIDTH}}}}%%`,
     "flowchart TD",
     ...(Object.keys(STATUS_LABEL) as Status[]).map((status) => `  classDef ${status} stroke-width:1px`),
     "  classDef others stroke-dasharray:6 4",
@@ -269,12 +271,19 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
   );
   const filterData = JSON.stringify({
     owners: Object.fromEntries(order.map((ticket) => [mermaidId(ticket.identifier), ownerOf(ticket)])),
+    tips: Object.fromEntries(
+      order.map((ticket) => [
+        mermaidId(ticket.identifier),
+        `${ticket.identifier} · ${ticket.title}\n${ticket.state.name} · ${ownerOf(ticket)}`,
+      ]),
+    ),
     edges: reduced.map(([from, to]) => [mermaidId(from), mermaidId(to)]),
   }).replaceAll("<", "\\u003c");
   const ownerFilter =
     owners.length > 1
       ? `<label class="filter">Owner <select id="owner-filter"><option value="">Everyone</option>${owners.map((owner) => `<option value="${html(owner)}">${html(owner)}</option>`).join("")}</select></label>`
       : "";
+  const sizeSwitch = `<label class="filter">Size <select id="graph-size"><option value="fit">Fit to width</option><option value="actual">Actual size</option></select></label>`;
 
   const rows = order
     .map((ticket) => {
@@ -315,14 +324,15 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
 }
 :root[data-theme="dark"] { --bg: #131614; --surface: #1b1f1c; --fg: #e6eae5; --muted: #9aa29b; --line: #2d332f; --link: #5dcaa5; --graph-line: #9aa29b; color-scheme: dark; }
 body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
-.wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 24px; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1440px; margin: 0 auto; display: grid; gap: 24px; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 h1 { font-family: var(--display); font-weight: 500; font-size: 28px; line-height: 1.2; margin: 0; text-wrap: balance; }
 .meta { color: var(--muted); margin: 6px 0 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; font-size: 13px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid; }
 .legend i.others { border: 1px dashed var(--muted); background: transparent; }
-.filter { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-top: 14px; }
+.filter { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .filter select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .graph g.node, .graph path.flowchart-link { transition: opacity 0.15s; }
 .graph .dimmed { opacity: 0.2; }
@@ -356,7 +366,7 @@ a { color: var(--link); font-weight: 500; }
     <h1>${html(preset.title)}</h1>
     <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only. Updated ${html(updated)}, Helsinki time.</p>
     <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}${preset.team ? "" : `<span><i class="others"></i>Someone else's ticket</span>`}</div>
-    ${ownerFilter}
+    <div class="controls">${ownerFilter}${sizeSwitch}</div>
   </header>
   <section class="graph" aria-label="Dependency graph">
     <pre class="mermaid">
@@ -377,7 +387,9 @@ ${rows}
 const graph = document.querySelector(".graph");
 const data = JSON.parse(document.getElementById("graph-data").textContent);
 const select = document.getElementById("owner-filter");
+const sizeSelect = document.getElementById("graph-size");
 const STORAGE_KEY = "linear-graph-owner";
+const SIZE_KEY = "linear-graph-size";
 const openInNewTab = () =>
   graph.querySelectorAll("a:not([target])").forEach((link) => {
     link.setAttribute("target", "_blank");
@@ -416,9 +428,38 @@ if (select) {
     showOwner();
   });
 }
+const addTips = () =>
+  graph.querySelectorAll("g.node").forEach((node) => {
+    const id = nodeIdOf(node);
+    if (id === undefined || !data.tips[id] || node.querySelector(":scope > title")) return;
+    const tip = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    tip.textContent = data.tips[id];
+    node.prepend(tip);
+  });
+const showSize = () => {
+  const svg = graph.querySelector("svg");
+  if (!svg) return;
+  if (svg.dataset.fitMaxWidth === undefined) svg.dataset.fitMaxWidth = svg.style.maxWidth;
+  const actual = sizeSelect.value === "actual";
+  const width = svg.viewBox.baseVal ? svg.viewBox.baseVal.width : 0;
+  svg.style.maxWidth = actual ? "none" : svg.dataset.fitMaxWidth;
+  svg.style.width = actual && width > 0 ? width + "px" : "";
+};
+try {
+  const savedSize = localStorage.getItem(SIZE_KEY);
+  if (savedSize === "fit" || savedSize === "actual") sizeSelect.value = savedSize;
+} catch {}
+sizeSelect.addEventListener("change", () => {
+  try {
+    localStorage.setItem(SIZE_KEY, sizeSelect.value);
+  } catch {}
+  showSize();
+});
 const refresh = () => {
   openInNewTab();
+  addTips();
   showOwner();
+  showSize();
 };
 new MutationObserver(refresh).observe(graph, { childList: true, subtree: true });
 refresh();
