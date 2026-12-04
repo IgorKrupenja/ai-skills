@@ -111,6 +111,10 @@ Draw the open Linear tickets assigned to you in one project milestone, with the 
 | ---------------- | ----------------------------------------------------------------- |
 | `LINEAR_API_KEY` | Linear personal API key, from the environment or `~/.claude/.env` |
 
+### claude-memory
+
+Copy your claude.ai memory, what Claude remembers from your chats there, into Claude Code. The skill reads it in a background tab of the repo's browser, signed in to claude.ai, and writes it to `~/.claude/rules/claude-ai-memory.md`, which every Claude Code session loads. A launchd agent runs it daily at 17:30: install it with `bun claude-memory/sync.ts --install`. No env vars.
+
 ### screenshot
 
 Take a screenshot of a web page and send it to the user. It always captures only the visible viewport, since full-page shots of long pages are too big to download in a chat. Uses the repo's browser, in a background tab of its own. No env vars.
