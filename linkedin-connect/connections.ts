@@ -4,7 +4,7 @@
  * invites the run sent.
  *
  * linkedin-connect and linkedin-grow run this before they send any invite. It reads the count off
- * LinkedIn's connections page in a background tab of the ai-skills browser (skills-kit's tab.ts),
+ * LinkedIn's connections page in a background tab of the skills-kit browser (skills-kit's tab.ts),
  * prints it with the change since the previous count, and appends a line to connections.ndjson
  * next to this script: the time, the skill about to run and the count. It also prints how many
  * invites the skills sent this week and how many the run may still send, as the two send at most
@@ -20,6 +20,7 @@
 import { appendFile } from "node:fs/promises"; // Bun.write can't append
 import { parseArgs } from "node:util";
 import type { Page } from "playwright-core";
+import { SESSION } from "skills-kit/browser";
 
 const HISTORY = `${import.meta.dir}/connections.ndjson`;
 const TAB = `${import.meta.dir}/../node_modules/skills-kit/src/tab.ts`;
@@ -64,14 +65,14 @@ async function readLine(p: Page): Promise<Read> {
 async function readCount(): Promise<number> {
   const tag = `li-count-${Math.random().toString(36).slice(2, 8)}`;
   const opened = await Bun.$`${process.execPath} ${TAB} open ${tag} ${PAGE}`.quiet().nothrow();
-  if (opened.exitCode !== 0) throw new Error(`couldn't open LinkedIn in the ai-skills browser: ${opened.stderr.toString().trim()}`);
+  if (opened.exitCode !== 0) throw new Error(`couldn't open LinkedIn in the ${SESSION} browser: ${opened.stderr.toString().trim()}`);
   try {
     const ran = await Bun.$`${process.execPath} ${TAB} run ${tag} < ${new Response(readLine.toString())}`.quiet().nothrow();
     if (ran.exitCode !== 0) throw new Error(`reading the connections page failed: ${ran.stderr.toString().trim()}`);
     const { line, url } = JSON.parse(ran.stdout.toString()) as Read;
     if (line) return Number(line.replace(/\D/g, ""));
     throw new Error(/login|authwall|checkpoint|signup/.test(url)
-      ? `LinkedIn asks to sign in (${url}): have the user sign in to LinkedIn in the ai-skills browser window, then run this again.`
+      ? `LinkedIn asks to sign in (${url}): have the user sign in to LinkedIn in the ${SESSION} browser window, then run this again.`
       : `no "<number> connections" line on ${url}: LinkedIn may have changed the page.`);
   } finally {
     await Bun.$`${process.execPath} ${TAB} close ${tag}`.quiet().nothrow();

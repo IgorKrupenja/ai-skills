@@ -9,7 +9,7 @@ A collection of AI agent skills for automating personal workflows. Uses the comm
    - Install [Bun](https://bun.sh): `curl -fsSL https://bun.sh/install | bash` or `brew install oven-sh/bun/bun`.
    - For `social-calendar`, configure OAuth client (a Desktop app) with `~/.config/gws/client_secret.json`, as the [gws README](https://github.com/googleworkspace/cli) explains.
 2. Clone this repo into a folder your agentic AI tool uses for skills.
-3. Run `bun install` in it.
+3. Run `bun install` in it. The skills share one browser through [skills-kit](https://github.com/IgorKrupenja/skills-kit#the-browser): this repo's own, named `ai-skills`, or, with `PLAYWRIGHT_CLI_SESSION` set and playwright-cli installed globally, that global browser.
 4. Run `cp .env.example .env` and fill in your values in the `.env` file.
 5. Sign in to a Google account you want to use `social-calendar` with:
 

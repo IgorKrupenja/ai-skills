@@ -4,7 +4,7 @@
  *
  * claude.ai keeps what it remembers from the user's chats as Markdown files (Settings > Your
  * Claude > Claude's memory), which Claude Code can't read. This reads them through the API that
- * settings page uses, in a background tab of the ai-skills browser (skills-kit's tab.ts), where
+ * settings page uses, in a background tab of the skills-kit browser (skills-kit's tab.ts), where
  * the user is signed in to claude.ai, and mirrors them into ~/.claude/claude-ai-memory/: changed
  * files are rewritten, and files deleted on claude.ai are deleted here too. It also writes
  * ~/.claude/rules/claude-ai-memory.md, which Claude Code loads in every session: the files about
@@ -12,7 +12,7 @@
  * descriptions, so a session reads one only when it bears on the task.
  *
  * A launchd agent runs this daily at 17:30, or on wake if the Mac slept through that time. When
- * the ai-skills browser isn't open, a run opens it in the background and closes it at the end.
+ * the skills-kit browser isn't open, a run opens it in the background and closes it at the end.
  * The agent's runs show a macOS notification when they fail, since nobody reads its log.
  *
  *     bun sync.ts              # sync now
@@ -23,6 +23,7 @@
 
 import { parseArgs } from "node:util";
 import type { Page } from "playwright-core";
+import { SESSION } from "skills-kit/browser";
 
 const KIT = `${import.meta.dir}/../node_modules/skills-kit/src`;
 const HOME = Bun.env.HOME ?? "";
@@ -34,8 +35,6 @@ const PAGE = "https://claude.ai/api/organizations";
 const LABEL = "com.igorkrupenja.ai-skills.claude-memory";
 const AGENT = `${HOME}/Library/LaunchAgents/${LABEL}.plist`;
 const LOG = `${HOME}/Library/Logs/claude-memory.log`;
-/** The ai-skills browser's session name, as skills-kit's browser.ts names it: the repo's package name. */
-const SESSION: string = (await Bun.file(`${import.meta.dir}/../package.json`).json()).name;
 
 const { values: opts } = parseArgs({
   args: Bun.argv.slice(2),
@@ -66,7 +65,7 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-/** Run one of skills-kit's scripts (browser.ts, tab.ts) on the ai-skills browser. */
+/** Run one of skills-kit's scripts (browser.ts, tab.ts) on the skills-kit browser. */
 const kit = (script: string, args: string[], stdin = "") =>
   Bun.$`${process.execPath} ${KIT}/${script} ${args} < ${new Response(stdin)}`.quiet().nothrow();
 
@@ -222,7 +221,17 @@ const xml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").re
 function plist(): string {
   // bash runs the command, as in the dotfiles repo's agents: macOS repeats its "can run in the
   // background" notification whenever an agent's unsigned program changes, and never for
-  // Apple-signed bash. The working folder gets tab.ts's .playwright-cli/ folder.
+  // Apple-signed bash. The working folder gets tab.ts's .playwright-cli/ folder. The agent keeps the
+  // PLAYWRIGHT_CLI_SESSION the install ran with, so its runs use the same browser as the install.
+  const session = Bun.env.PLAYWRIGHT_CLI_SESSION;
+  const environment = session
+    ? `	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PLAYWRIGHT_CLI_SESSION</key>
+		<string>${xml(session)}</string>
+	</dict>
+`
+    : "";
   const command = `exec ${sh(process.execPath)} ${sh(import.meta.path)} --notify >> ${sh(LOG)} 2>&1`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -239,7 +248,7 @@ function plist(): string {
 	</array>
 	<key>WorkingDirectory</key>
 	<string>${xml(import.meta.dir)}</string>
-	<key>StartCalendarInterval</key>
+${environment}	<key>StartCalendarInterval</key>
 	<dict>
 		<key>Hour</key>
 		<integer>17</integer>

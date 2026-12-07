@@ -16,7 +16,7 @@ Takes the candidates the options pick (by default every one the last run didn't 
 --loose, those --match left out instead, and --ids finds those too), fetches
 their photos, and puts them 24 to a sheet, each numbered, with ImageMagick's montage. Prints the
 sheets' paths, to read as images, and a legend: number | id | price | title. Photos from shops that
-refuse scripts are fetched in the ai-skills browser, so it must be open. Sheets go to --out, by
+refuse scripts are fetched in the skills-kit browser, so it must be open. Sheets go to --out, by
 default sheets/ next to the scan file.
 `;
 

@@ -106,8 +106,7 @@ such as `vestiaire` or `collector-square`.
 
 ## Browser
 
-Work only in a tab of your own in the skills repo's own playwright-cli browser (session
-`ai-skills`), through `<skill dir>/scripts/tab.ts`, run with Bun by its full path, as below.
+Work only in a tab of your own in the skills-kit browser (session `$PLAYWRIGHT_CLI_SESSION` when that is set, else `ai-skills`), through `<skill dir>/scripts/tab.ts`, run with Bun by its full path, as below.
 Other agents use the same browser at the same time, and plain playwright-cli commands act on
 whichever tab is current, so don't use them, nor `<skill dir>/../node_modules/skills-kit/src/browser.ts`
 or a `playwright-cli` on your PATH, except `bun <skill dir>/../node_modules/skills-kit/src/browser.ts list`

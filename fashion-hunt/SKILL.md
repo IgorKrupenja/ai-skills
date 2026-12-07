@@ -70,8 +70,8 @@ Name the search with a short slug for the history, such as `white-mens-belts-lv-
 
 ## Run the search
 
-The search uses the skills repo's own playwright-cli browser, session `ai-skills`, through
-`../node_modules/skills-kit/src/browser.ts` and `scripts/tab.ts`. A `playwright-cli` on your PATH runs another browser,
+The search uses the skills-kit browser (session `$PLAYWRIGHT_CLI_SESSION` when that is set, else `ai-skills`), through
+`../node_modules/skills-kit/src/browser.ts` and `scripts/tab.ts`. A `playwright-cli` on your PATH may run another browser,
 so don't use it here.
 
 1. **The page first, open in the user's browser, before anything else.** The user watches the
@@ -96,7 +96,7 @@ so don't use it here.
    bun scripts/update.ts <run dir>/run.json --out <run dir>/<slug>.html --known <slug>
    open "<the page's URL>"
    ```
-2. Run `bun ../node_modules/skills-kit/src/browser.ts list`. If the `ai-skills` browser isn't open, start it now,
+2. Run `bun ../node_modules/skills-kit/src/browser.ts list`. If the skills-kit browser isn't open, start it now,
    before any agent needs it (the script adds the persistent profile and the repo's config itself):
 
    ```bash
@@ -271,7 +271,7 @@ bun scripts/report.ts <run file> <run file's folder>/<slug>.html
 ```
 
 `photos.ts` saves a small copy of each listing's photo in `img/` next to the run file, finding it
-on the listing's page when the agent gave none, and inside the `ai-skills` browser for shops such
+on the listing's page when the agent gave none, and inside the skills-kit browser for shops such
 as Vestiaire that refuse scripts. It prints the files to publish with the page and the listings
 that share a photo, even where each shop saved it at another size or quality: often one bag
 listed by several shops at different prices, or a seller using someone else's photos.

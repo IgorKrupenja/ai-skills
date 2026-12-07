@@ -4,7 +4,7 @@
  * one short list instead of paging through the shop. USAGE below lists the shops and options.
  *
  * Shopify shops and Yaga answer plain requests. Vestiaire Collective, JoliCloset, Farfetch and
- * eBay.de refuse scripts, so their scans run inside a tab of the ai-skills browser (scripts/tab.ts),
+ * eBay.de refuse scripts, so their scans run inside a tab of the skills-kit browser (scripts/tab.ts),
  * through the same JSON and pages the shop's own site loads.
  */
 
@@ -236,7 +236,7 @@ async function getJson(url: string, gap = 500): Promise<unknown> {
 }
 
 /**
- * Run fn(args) inside the page of a tab of the ai-skills browser that is on origin. A failure ends
+ * Run fn(args) inside the page of a tab of the skills-kit browser that is on origin. A failure ends
  * the scan, or with throws set, throws for the caller to report.
  */
 async function inTab<A, R>(tag: string, origin: string, fn: (args: A) => Promise<R>, args: A, throws = false): Promise<R> {
@@ -1772,7 +1772,7 @@ async function main(): Promise<number> {
   const pause = Number(values.pause ?? (shop === "ebay" ? 2000 : 1500));
   if (!Number.isFinite(pause) || pause < 0) die("--pause takes milliseconds");
   const query = values.query[0] ?? null;
-  const needTag = () => values.tag ?? die(`${shop} runs in the ai-skills browser: give your tab tag with --tag`);
+  const needTag = () => values.tag ?? die(`${shop} runs in the skills-kit browser: give your tab tag with --tag`);
   let result: ScanFile;
   if (shop === "shopify") {
     const domains = values.shops ? values.shops.split(",").map(d => d.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "")) : Object.keys(SHOPIFY);

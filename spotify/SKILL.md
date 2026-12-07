@@ -51,7 +51,7 @@ To mint the refresh token:
    ```bash
    bun spotify.ts auth
    ```
-2. In the skills repo's own browser (playwright-cli session `ai-skills`), open the URL and
+2. In the skills-kit browser (session `$PLAYWRIGHT_CLI_SESSION` when that is set, else `ai-skills`), open the URL and
    inspect the page before interacting:
    `bun "${SKILLS_DIR:-$HOME/.claude/skills}/node_modules/skills-kit/src/browser.ts" goto "$AUTH_URL"`, then
    `bun "${SKILLS_DIR:-$HOME/.claude/skills}/node_modules/skills-kit/src/browser.ts" snapshot`. If the browser

@@ -6,8 +6,7 @@ your prices, so report every current variant that could serve as a comparison.
 
 ## Browser
 
-Work only in a tab of your own in the skills repo's own playwright-cli browser (session
-`ai-skills`), through `bun <skill dir>/scripts/tab.ts`, with the skill folder your brief gives,
+Work only in a tab of your own in the skills-kit browser (session `$PLAYWRIGHT_CLI_SESSION` when that is set, else `ai-skills`), through `bun <skill dir>/scripts/tab.ts`, with the skill folder your brief gives,
 exactly as `<skill dir>/references/shop-agent.md` describes under "Browser": open your tab with
 your tag, drive it with `run`, close it at the end, and never use plain playwright-cli commands
 (apart from `bun <skill dir>/../node_modules/skills-kit/src/browser.ts list`) or touch another tab. Only look: don't

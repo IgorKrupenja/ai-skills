@@ -14,7 +14,7 @@ A listing's photo is the URL of its main photo that the shop agent reported in p
 the og:image of its page, also when photo is a stand-in such as eBay's stock image. The script saves a copy about 320 pixels wide in img/ next to the run
 file and sets the listing's image to its path, which report.ts shows as a thumbnail. Listings
 that already have a saved image keep it. Shops that refuse scripts, such as Vestiaire Collective,
-are read inside the ai-skills browser instead, so it must be open (browser.ts open).
+are read inside the skills-kit browser instead, so it must be open (browser.ts open).
 
 It then prints the files to publish with the page, as the JSON list the Artifact tool's files
 takes with root set to the run file's folder, and the listings that share a photo, even where each
@@ -136,7 +136,7 @@ export async function viaBrowser(origin: string, kind: "page" | "photo", urls: s
   const tag = `photos-${Math.random().toString(36).slice(2, 8)}`;
   const opened = await Bun.$`bun ${TAB} open ${tag} ${origin}`.quiet().nothrow();
   if (opened.exitCode !== 0) {
-    console.warn(`couldn't open ${origin} in the ai-skills browser, so ${urls.length} photos are missing: ${opened.stderr.toString().trim()}`);
+    console.warn(`couldn't open ${origin} in the skills-kit browser, so ${urls.length} photos are missing: ${opened.stderr.toString().trim()}`);
     return null;
   }
   try {

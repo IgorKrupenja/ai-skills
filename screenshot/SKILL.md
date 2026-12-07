@@ -6,7 +6,7 @@ allowed-tools: Bash, SendUserFile
 
 # Screenshot Skill
 
-Take a screenshot of a web page in this repo's own browser and send it to the user.
+Take a screenshot of a web page in the skills-kit browser and send it to the user.
 
 ## The one rule
 
@@ -18,9 +18,9 @@ download in the chat UI; the visible area stays small (~hundreds of KB) and deli
 
 ### 1. Open the browser
 
-Use this repo's own browser (playwright-cli session `ai-skills`), so logins carry over, through
+Use the skills-kit browser (session `$PLAYWRIGHT_CLI_SESSION` when that is set, else `ai-skills`), so logins carry over, through
 `node_modules/skills-kit/src/browser.ts` and `node_modules/skills-kit/src/tab.ts` in the skills folder (the folder above this skill's
-folder). Run `bun <skills dir>/node_modules/skills-kit/src/browser.ts list` first, and if `ai-skills` isn't open,
+folder). Run `bun <skills dir>/node_modules/skills-kit/src/browser.ts list` first, and if that session isn't open,
 start it with `bun <skills dir>/node_modules/skills-kit/src/browser.ts open --headed`.
 
 ### 2. Screenshot the visible area in a tab of your own

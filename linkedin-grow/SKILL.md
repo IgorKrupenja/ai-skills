@@ -10,10 +10,10 @@ Send connection requests (without a note) to people in LinkedIn's "People you ma
 
 ## Browser
 
-Use this repo's own browser (playwright-cli session `ai-skills`), which keeps the LinkedIn login,
+Use the skills-kit browser (session `$PLAYWRIGHT_CLI_SESSION` when that is set, else `ai-skills`), which keeps the LinkedIn login,
 through `node_modules/skills-kit/src/browser.ts` and `node_modules/skills-kit/src/tab.ts` in the skills folder (the folder above this
 skill's folder). Run
-`bun <skills dir>/node_modules/skills-kit/src/browser.ts list` first, and if `ai-skills` isn't open, start it with
+`bun <skills dir>/node_modules/skills-kit/src/browser.ts list` first, and if that session isn't open, start it with
 `bun <skills dir>/node_modules/skills-kit/src/browser.ts open --headed`. Other chats may be using the same browser,
 and plain playwright-cli commands act on whichever tab is current, so work only in a background
 tab of your own:
@@ -50,7 +50,7 @@ Required env vars:
 
 Open a new tab for this run at <https://www.linkedin.com/mynetwork/grow/>: step 5 keeps the run's
 invite count in it, so if `tab.ts open` says `li-grow` already has a tab, close that one first. If
-LinkedIn shows a sign-in page, ask the user to sign in in that tab of the `ai-skills` browser
+LinkedIn shows a sign-in page, ask the user to sign in in that tab of the skills-kit browser
 window, then load the URL again.
 
 ### 3. Count the connections
