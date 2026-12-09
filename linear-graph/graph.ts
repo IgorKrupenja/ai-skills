@@ -288,12 +288,13 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
       ]),
     ),
     edges: reduced.map(([from, to]) => [mermaidId(from), mermaidId(to)]),
+    source: mermaid,
   }).replaceAll("<", "\\u003c");
   const ownerFilter =
     owners.length > 1
       ? `<label class="filter">Owner <select id="owner-filter"><option value="">Everyone</option>${owners.map((owner) => `<option value="${html(owner)}">${html(owner)}</option>`).join("")}</select></label>`
       : "";
-  const sizeSwitch = `<label class="filter">Size <select id="graph-size"><option value="fit">Fit to width</option><option value="actual">Actual size</option></select></label>`;
+  const sizeSwitch = `<div class="zoom" role="group" aria-label="Zoom">Zoom <button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-fit">Fit</button><button type="button" id="zoom-actual">Actual</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button><span id="zoom-level" class="zoom-level"></span></div>`;
 
   const rows = order
     .map((ticket) => {
@@ -347,8 +348,15 @@ h1 { font-family: var(--display); font-weight: 500; font-size: 28px; line-height
 .filter select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .graph g.node, .graph path.flowchart-link { transition: opacity 0.15s; }
 .graph .dimmed { opacity: 0.2; }
-.graph { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; }
-.graph pre { margin: 0; }
+.graph { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; cursor: grab; }
+.graph.panning { cursor: grabbing; user-select: none; }
+.graph svg { display: block; }
+.graph pre, .graph-status { margin: 0; }
+.graph-status { color: var(--muted); }
+.zoom { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.zoom button { font: inherit; min-width: 36px; height: 32px; padding: 0 10px; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.zoom button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.zoom-level { min-width: 44px; font-variant-numeric: tabular-nums; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -383,11 +391,7 @@ td:nth-child(3) { white-space: nowrap; }
     <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}${preset.team ? "" : `<span><i class="others"></i>Someone else's ticket</span>`}</div>
     <div class="controls">${ownerFilter}${sizeSwitch}</div>
   </header>
-  <section class="graph" aria-label="Dependency graph">
-    <pre class="mermaid">
-${html(mermaid)}
-    </pre>
-  </section>
+  <section class="graph" aria-label="Dependency graph"><p class="graph-status">Drawing the graph</p></section>
   <section class="table-wrap" aria-label="Tickets">
     <table>
       <thead><tr><th>Ticket</th><th>State</th><th>Owner</th><th>Waits on</th></tr></thead>
@@ -398,11 +402,12 @@ ${rows}
   </section>
 </main>
 <script type="application/json" id="graph-data">${filterData}</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js"></script>
 <script>
 const graph = document.querySelector(".graph");
 const data = JSON.parse(document.getElementById("graph-data").textContent);
 const select = document.getElementById("owner-filter");
-const sizeSelect = document.getElementById("graph-size");
+const level = document.getElementById("zoom-level");
 const STORAGE_KEY = "linear-graph-owner";
 const SIZE_KEY = "linear-graph-size";
 const openInNewTab = () =>
@@ -451,33 +456,142 @@ const addTips = () =>
     tip.textContent = data.tips[id];
     node.prepend(tip);
   });
-const showSize = () => {
-  const svg = graph.querySelector("svg");
-  if (!svg) return;
-  if (svg.dataset.fitMaxWidth === undefined) svg.dataset.fitMaxWidth = svg.style.maxWidth;
-  const actual = sizeSelect.value === "actual";
-  const width = svg.viewBox.baseVal ? svg.viewBox.baseVal.width : 0;
-  svg.style.maxWidth = actual ? "none" : svg.dataset.fitMaxWidth;
-  svg.style.width = actual && width > 0 ? width + "px" : "";
-};
+const ZOOM_MIN = 0.2;
+const ZOOM_MAX = 3;
+let zoom = "fit";
 try {
   const savedSize = localStorage.getItem(SIZE_KEY);
-  if (savedSize === "fit" || savedSize === "actual") sizeSelect.value = savedSize;
+  if (savedSize === "fit" || savedSize === "actual") zoom = savedSize;
+  else if (savedSize && Number.isFinite(Number(savedSize))) zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(savedSize)));
 } catch {}
-sizeSelect.addEventListener("change", () => {
+const naturalWidth = (svg) => (svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal.width : 0);
+const fitScale = (svg) => {
+  const style = getComputedStyle(graph);
+  const room = graph.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const width = naturalWidth(svg);
+  return width > 0 ? Math.min(1, room / width) : 1;
+};
+const scaleOf = (svg) => (zoom === "fit" ? fitScale(svg) : zoom === "actual" ? 1 : zoom);
+const currentScale = () => {
+  const svg = graph.querySelector("svg");
+  return svg ? scaleOf(svg) : 1;
+};
+const applyZoom = () => {
+  const svg = graph.querySelector("svg");
+  const width = svg ? naturalWidth(svg) : 0;
+  if (!width) return;
+  const scale = scaleOf(svg);
+  svg.style.maxWidth = "none";
+  svg.style.width = Math.round(width * scale) + "px";
+  svg.style.height = "auto";
+  level.textContent = Math.round(scale * 100) + "%";
+};
+const saveZoom = () => {
   try {
-    localStorage.setItem(SIZE_KEY, sizeSelect.value);
+    localStorage.setItem(SIZE_KEY, String(zoom));
   } catch {}
-  showSize();
+};
+const zoomTo = (next, x, y) => {
+  const svg = graph.querySelector("svg");
+  if (!svg) return;
+  const box = graph.getBoundingClientRect();
+  const atX = x === undefined ? box.left + graph.clientWidth / 2 : x;
+  const atY = y === undefined ? (Math.max(box.top, 0) + Math.min(box.bottom, innerHeight)) / 2 : y;
+  const before = svg.getBoundingClientRect();
+  const fx = (atX - before.left) / before.width;
+  const fy = (atY - before.top) / before.height;
+  zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
+  applyZoom();
+  saveZoom();
+  const after = svg.getBoundingClientRect();
+  graph.scrollLeft += after.left + fx * after.width - atX;
+  window.scrollBy(0, after.top + fy * after.height - atY);
+};
+document.getElementById("zoom-in").addEventListener("click", () => zoomTo(currentScale() * 1.25));
+document.getElementById("zoom-out").addEventListener("click", () => zoomTo(currentScale() / 1.25));
+document.getElementById("zoom-actual").addEventListener("click", () => zoomTo(1));
+document.getElementById("zoom-fit").addEventListener("click", () => {
+  zoom = "fit";
+  graph.scrollLeft = 0;
+  applyZoom();
+  saveZoom();
 });
+graph.addEventListener(
+  "wheel",
+  (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const step = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+    zoomTo(currentScale() * Math.exp(-step * 0.0025), event.clientX, event.clientY);
+  },
+  { passive: false },
+);
+let gestureScale = 1;
+graph.addEventListener("gesturestart", (event) => {
+  event.preventDefault();
+  gestureScale = currentScale();
+});
+graph.addEventListener("gesturechange", (event) => {
+  event.preventDefault();
+  zoomTo(gestureScale * event.scale, event.clientX, event.clientY);
+});
+let drag = null;
+graph.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || event.pointerType !== "mouse" || event.target.closest("a, button, select")) return;
+  drag = { x: event.clientX, y: event.clientY };
+  graph.setPointerCapture(event.pointerId);
+  graph.classList.add("panning");
+});
+graph.addEventListener("pointermove", (event) => {
+  if (!drag) return;
+  graph.scrollLeft -= event.clientX - drag.x;
+  window.scrollBy(0, drag.y - event.clientY);
+  drag = { x: event.clientX, y: event.clientY };
+});
+const endDrag = () => {
+  drag = null;
+  graph.classList.remove("panning");
+};
+graph.addEventListener("pointerup", endDrag);
+graph.addEventListener("pointercancel", endDrag);
+new ResizeObserver(() => {
+  if (zoom === "fit") applyZoom();
+}).observe(graph);
+const drawGraph = async () => {
+  if (!window.mermaid) {
+    const source = document.createElement("pre");
+    source.textContent = data.source;
+    graph.replaceChildren(source);
+    return;
+  }
+  try {
+    await document.fonts.ready;
+  } catch {}
+  window.mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "antiscript",
+    theme: getComputedStyle(document.documentElement).colorScheme.includes("dark") ? "dark" : "neutral",
+    fontFamily: getComputedStyle(document.body).fontFamily,
+  });
+  try {
+    const drawn = await window.mermaid.render("dependency-graph", data.source);
+    graph.innerHTML = drawn.svg;
+    if (drawn.bindFunctions) drawn.bindFunctions(graph);
+  } catch (error) {
+    const status = document.createElement("p");
+    status.className = "graph-status";
+    status.textContent = "The graph could not be drawn: " + (error && error.message ? error.message : error);
+    graph.replaceChildren(status);
+  }
+};
 const refresh = () => {
   openInNewTab();
   addTips();
   showOwner();
-  showSize();
+  applyZoom();
 };
 new MutationObserver(refresh).observe(graph, { childList: true, subtree: true });
-refresh();
+drawGraph();
 </script>
 `;
 }
