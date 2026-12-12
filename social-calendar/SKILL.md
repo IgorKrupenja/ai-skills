@@ -140,6 +140,7 @@ recommendation, a link the user pasted) you check against the `bought.ts` output
 
    | Header | What goes there |
    | ------ | --------------- |
+   | Однокурсники | get-togethers the user's classmates propose in the SSSG Discord channel |
    | Пробежки | run clubs (`Running` sources and the sörk DB) |
    | Квизы и игры | quizzes, music bingo and lotto, game nights |
    | Концерты и живая музыка | concerts, jams, live sets |

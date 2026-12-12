@@ -2,6 +2,10 @@
 # on every crawl: new bookmarks are added, deleted ones are removed, `notes` are kept.
 # Edit `notes` freely, but keep every value a double-quoted string on a single line.
 sources:
+  - name: "SSSG"
+    category: ""
+    url: "https://discord.com/channels/645539820545900554/671601973895757835"
+    notes: "Private Discord server of the user's classmates (an IT study group). This channel, #lähme-välja ('let's go out'), is where they propose get-togethers: drinks, someone's place, a beach day, a trip. Posts are in Estonian. The playwright browser is logged in to Discord: open the channel URL in a background tab and wait about 8 s; it opens at the newest message. Each message is li[id^=chat-messages-] (its id ends in the message id), with time[datetime] in UTC, the author in h3 [class*=username] (missing on follow-ups by the same author) and the text in [id^=message-content-]. Read the last two weeks of messages; a relative day ('laupäeval', 'homme', 'järgmine nädal') counts from the post's date. A meetup dated inside the window is a candidate under Однокурсники, with the message link discord.com/channels/645539820545900554/671601973895757835/<message id> as its URL. A proposal with no date yet goes in one line after the list with its link, so the user can answer in the thread. Facebook links in posts show only a login embed, so open them. Quiet when added on 12.12.2026: the newest message was from 01.09.2026."
   - name: "CULT Run Club"
     category: "Running"
     url: "https://www.instagram.com/cult.runclub?stkn=NTc4MTIwNjQ2YQ%3D%3D"
