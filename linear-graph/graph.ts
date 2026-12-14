@@ -254,7 +254,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
       ? `<b>${mermaidLabel(ticket.assignee?.name.split(" ")[0] ?? "Unassigned")}</b><br/>`
       : "";
   const mermaid = [
-    `%%{init: {"flowchart": {"wrappingWidth": ${WRAP_WIDTH}}}}%%`,
+    `%%{init: {"layout": "elk", "flowchart": {"wrappingWidth": ${WRAP_WIDTH}, "curve": "linear"}}}%%`,
     "flowchart TD",
     ...(Object.keys(STATUS_LABEL) as Status[]).map((status) => `  classDef ${status} stroke-width:1px`),
     "  classDef others stroke-dasharray:6 4",
@@ -566,6 +566,10 @@ const drawGraph = async () => {
   }
   try {
     await document.fonts.ready;
+  } catch {}
+  try {
+    const elk = await import("https://cdn.jsdelivr.net/npm/@mermaid-js/layout-elk@0.2.3/dist/mermaid-layout-elk.esm.min.mjs");
+    window.mermaid.registerLayoutLoaders(elk.default);
   } catch {}
   window.mermaid.initialize({
     startOnLoad: false,
