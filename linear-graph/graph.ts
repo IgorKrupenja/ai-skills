@@ -9,6 +9,7 @@
  *     bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--team]
  *     bun graph.ts render <preset> [--out <file.html>]
  *     bun graph.ts set-url <preset> <artifact url>
+ *     bun graph.ts set-no-blocker-arrows <preset> [<ticket> ...]
  *
  * Presets live in state.json beside this file (git-ignored). LINEAR_API_KEY comes from the
  * environment, else from ~/.claude/.env.
@@ -24,7 +25,8 @@ const USAGE = `usage:
   bun graph.ts list
   bun graph.ts add <preset> --project <project id> --milestone <name prefix> --title <page title> [--team] [--theme <name>]
   bun graph.ts render <preset> [--out <file.html>]
-  bun graph.ts set-url <preset> <artifact url>`;
+  bun graph.ts set-url <preset> <artifact url>
+  bun graph.ts set-no-blocker-arrows <preset> [<ticket> ...]`;
 
 interface Preset {
   projectId: string;
@@ -33,6 +35,7 @@ interface Preset {
   team?: boolean;
   theme?: string;
   artifactUrl?: string;
+  noBlockerArrows?: string[];
 }
 
 interface State {
@@ -228,7 +231,9 @@ const mermaidId = (identifier: string) => identifier.replace(/[^A-Za-z0-9]/g, "_
 const mermaidLabel = (text: string) => text.replaceAll('"', "#quot;");
 
 function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>, themeCss: string): string {
+  const quiet = new Set(preset.noBlockerArrows ?? []);
   const reduced = directEdges(graph.edges);
+  const drawn = directEdges(graph.edges.filter(([, to]) => !quiet.has(to)));
   const layer = layers([...graph.tickets.keys()], reduced);
   const order = [...graph.tickets.values()].sort(
     (a, b) =>
@@ -246,7 +251,8 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
       const blocker = graph.tickets.get(identifier);
       return blocker !== undefined && baseStatus(blocker) !== "shipped";
     });
-    return waiting ? "todo" : "ready";
+    if (!waiting) return "ready";
+    return quiet.has(ticket.identifier) ? "blocked" : "todo";
   };
   const dashed = (ticket: Ticket) => !preset.team && !isMine(ticket);
   const ownerLine = (ticket: Ticket) =>
@@ -263,7 +269,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
         `  ${mermaidId(ticket.identifier)}["${ownerLine(ticket)}${mermaidLabel(`${ticket.identifier} · ${ticket.title}`)}"]:::${status(ticket)}`,
     ),
     ...order.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
-    ...reduced.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
+    ...drawn.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
     ...order.map((ticket) => `  click ${mermaidId(ticket.identifier)} href "${ticket.url}" _blank`),
   ].join("\n");
   const scope = preset.team
@@ -287,7 +293,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
         `${ticket.identifier} · ${ticket.title}\n${ticket.state.name} · ${ownerOf(ticket)}`,
       ]),
     ),
-    edges: reduced.map(([from, to]) => [mermaidId(from), mermaidId(to)]),
+    edges: drawn.map(([from, to]) => [mermaidId(from), mermaidId(to)]),
     source: mermaid,
   }).replaceAll("<", "\\u003c");
   const ownerFilter =
@@ -387,7 +393,7 @@ td:nth-child(3) { white-space: nowrap; }
 <main class="wrap">
   <header>
     <h1>${html(preset.title)}</h1>
-    <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only. Updated ${html(updated)}, Helsinki time.</p>
+    <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only.${order.some((ticket) => quiet.has(ticket.identifier)) ? " A red box with no arrows into it waits on the tickets the table lists for it." : ""} Updated ${html(updated)}, Helsinki time.</p>
     <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}${preset.team ? "" : `<span><i class="others"></i>Someone else's ticket</span>`}</div>
     <div class="controls">${ownerFilter}${sizeSwitch}</div>
   </header>
@@ -640,6 +646,7 @@ async function main() {
       team: values.team === true,
       ...(theme ? { theme } : {}),
       ...(previous?.artifactUrl ? { artifactUrl: previous.artifactUrl } : {}),
+      ...(previous?.noBlockerArrows ? { noBlockerArrows: previous.noBlockerArrows } : {}),
     };
     await writeState(state);
     console.log(previous ? `Updated ${name}` : `Added ${name}`);
@@ -654,6 +661,17 @@ async function main() {
     preset.artifactUrl = url;
     await writeState(state);
     console.log(`Saved ${url} for ${name}`);
+    return;
+  }
+
+  if (command === "set-no-blocker-arrows") {
+    const tickets = positionals.slice(2);
+    if (tickets.length > 0) preset.noBlockerArrows = tickets;
+    else delete preset.noBlockerArrows;
+    await writeState(state);
+    console.log(
+      tickets.length > 0 ? `${name} draws ${tickets.join(", ")} with no arrows from their blockers` : `${name} draws every arrow`,
+    );
     return;
   }
 
