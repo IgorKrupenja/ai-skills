@@ -259,19 +259,34 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
     preset.team || dashed(ticket)
       ? `<b>${mermaidLabel(ticket.assignee?.name.split(" ")[0] ?? "Unassigned")}</b><br/>`
       : "";
-  const mermaid = [
-    `%%{init: {"layout": "elk", "flowchart": {"wrappingWidth": ${WRAP_WIDTH}, "curve": "linear"}}}%%`,
-    "flowchart TD",
-    ...(Object.keys(STATUS_LABEL) as Status[]).map((status) => `  classDef ${status} stroke-width:1px`),
-    "  classDef others stroke-dasharray:6 4",
-    ...order.map(
-      (ticket) =>
-        `  ${mermaidId(ticket.identifier)}["${ownerLine(ticket)}${mermaidLabel(`${ticket.identifier} · ${ticket.title}`)}"]:::${status(ticket)}`,
-    ),
-    ...order.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
-    ...drawn.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
-    ...order.map((ticket) => `  click ${mermaidId(ticket.identifier)} href "${ticket.url}" _blank`),
-  ].join("\n");
+  const flowchart = (tickets: Ticket[], links: string[]) =>
+    [
+      `%%{init: {"layout": "elk", "flowchart": {"wrappingWidth": ${WRAP_WIDTH}, "curve": "linear"}}}%%`,
+      "flowchart TD",
+      ...(Object.keys(STATUS_LABEL) as Status[]).map((status) => `  classDef ${status} stroke-width:1px`),
+      "  classDef others stroke-dasharray:6 4",
+      ...tickets.map(
+        (ticket) =>
+          `  ${mermaidId(ticket.identifier)}["${ownerLine(ticket)}${mermaidLabel(`${ticket.identifier} · ${ticket.title}`)}"]:::${status(ticket)}`,
+      ),
+      ...tickets.filter(dashed).map((ticket) => `  class ${mermaidId(ticket.identifier)} others`),
+      ...links,
+      ...tickets.map((ticket) => `  click ${mermaidId(ticket.identifier)} href "${ticket.url}" _blank`),
+    ].join("\n");
+  const linked = new Set(drawn.flat());
+  const unlinked = order.filter((ticket) => !linked.has(ticket.identifier));
+  const column = linked.size > 0 && unlinked.length > 0 ? unlinked : [];
+  const mermaid = flowchart(
+    order.filter((ticket) => !column.includes(ticket)),
+    drawn.map(([from, to]) => `  ${mermaidId(from)} --> ${mermaidId(to)}`),
+  );
+  const side =
+    column.length > 0
+      ? flowchart(
+          column,
+          column.slice(1).map((ticket, index) => `  ${mermaidId(column[index]?.identifier ?? "")} ~~~ ${mermaidId(ticket.identifier)}`),
+        )
+      : "";
   const scope = preset.team
     ? `Tickets in ${graph.projectName}, milestone ${preset.milestonePrefix}, done ones included and the backlog left out, with the open tickets that block them. Each box opens with its owner's name.`
     : `Tickets assigned to ${graph.viewerName} in ${graph.projectName}, milestone ${preset.milestonePrefix}, done ones included, with the open tickets that block them.`;
@@ -295,6 +310,7 @@ function renderPage(preset: Preset, graph: Awaited<ReturnType<typeof loadGraph>>
     ),
     edges: drawn.map(([from, to]) => [mermaidId(from), mermaidId(to)]),
     source: mermaid,
+    side,
   }).replaceAll("<", "\\u003c");
   const ownerFilter =
     owners.length > 1
@@ -354,9 +370,9 @@ h1 { font-family: var(--display); font-weight: 500; font-size: 28px; line-height
 .filter select { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
 .graph g.node, .graph path.flowchart-link { transition: opacity 0.15s; }
 .graph .dimmed { opacity: 0.2; }
-.graph { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; cursor: grab; }
+.graph { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; cursor: grab; display: flex; align-items: flex-start; }
 .graph.panning { cursor: grabbing; user-select: none; }
-.graph svg { display: block; }
+.graph svg { display: block; flex: none; }
 .graph pre, .graph-status { margin: 0; }
 .graph-status { color: var(--muted); }
 .zoom { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -393,7 +409,7 @@ td:nth-child(3) { white-space: nowrap; }
 <main class="wrap">
   <header>
     <h1>${html(preset.title)}</h1>
-    <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only.${order.some((ticket) => quiet.has(ticket.identifier)) ? " A red box with no arrows into it waits on the tickets the table lists for it." : ""} Updated ${html(updated)}, Helsinki time.</p>
+    <p class="meta">${html(scope)} Arrows point to what waits and show direct blockers only.${column.length > 0 ? " Tickets with no arrows stand in the column on the right." : ""}${order.some((ticket) => quiet.has(ticket.identifier)) ? " A red box with no arrows into it waits on the tickets the table lists for it." : ""} Updated ${html(updated)}, Helsinki time.</p>
     <div class="legend">${(Object.keys(STATUS_LABEL) as Status[]).map((status) => `<span><i class="${status}"></i>${STATUS_LABEL[status]}</span>`).join("")}${preset.team ? "" : `<span><i class="others"></i>Someone else's ticket</span>`}</div>
     <div class="controls">${ownerFilter}${sizeSwitch}</div>
   </header>
@@ -470,26 +486,31 @@ try {
   if (savedSize === "fit" || savedSize === "actual") zoom = savedSize;
   else if (savedSize && Number.isFinite(Number(savedSize))) zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(savedSize)));
 } catch {}
+const COLUMN_GAP = 64;
 const naturalWidth = (svg) => (svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal.width : 0);
-const fitScale = (svg) => {
+const drawings = () => [...graph.querySelectorAll(":scope > svg")];
+const naturalTotal = () => {
+  const list = drawings();
+  return list.reduce((sum, svg) => sum + naturalWidth(svg), 0) + Math.max(0, list.length - 1) * COLUMN_GAP;
+};
+const fitScale = () => {
   const style = getComputedStyle(graph);
   const room = graph.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  const width = naturalWidth(svg);
+  const width = naturalTotal();
   return width > 0 ? Math.min(1, room / width) : 1;
 };
-const scaleOf = (svg) => (zoom === "fit" ? fitScale(svg) : zoom === "actual" ? 1 : zoom);
-const currentScale = () => {
-  const svg = graph.querySelector("svg");
-  return svg ? scaleOf(svg) : 1;
-};
+const scaleOf = () => (zoom === "fit" ? fitScale() : zoom === "actual" ? 1 : zoom);
+const currentScale = () => (drawings().length > 0 ? scaleOf() : 1);
 const applyZoom = () => {
-  const svg = graph.querySelector("svg");
-  const width = svg ? naturalWidth(svg) : 0;
-  if (!width) return;
-  const scale = scaleOf(svg);
-  svg.style.maxWidth = "none";
-  svg.style.width = Math.round(width * scale) + "px";
-  svg.style.height = "auto";
+  const list = drawings();
+  if (list.length === 0 || !naturalWidth(list[0])) return;
+  const scale = scaleOf();
+  list.forEach((svg, index) => {
+    svg.style.maxWidth = "none";
+    svg.style.width = Math.round(naturalWidth(svg) * scale) + "px";
+    svg.style.height = "auto";
+    svg.style.marginLeft = index === 0 ? "" : Math.round(COLUMN_GAP * scale) + "px";
+  });
   level.textContent = Math.round(scale * 100) + "%";
 };
 const saveZoom = () => {
@@ -585,8 +606,10 @@ const drawGraph = async () => {
   });
   try {
     const drawn = await window.mermaid.render("dependency-graph", data.source);
-    graph.innerHTML = drawn.svg;
+    const column = data.side ? await window.mermaid.render("dependency-column", data.side) : null;
+    graph.innerHTML = drawn.svg + (column ? column.svg : "");
     if (drawn.bindFunctions) drawn.bindFunctions(graph);
+    if (column && column.bindFunctions) column.bindFunctions(graph);
   } catch (error) {
     const status = document.createElement("p");
     status.className = "graph-status";
