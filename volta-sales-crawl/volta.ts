@@ -25,7 +25,7 @@ interface Building {
   url: string;
   /**
    * The building's name. A combined page has none: it holds several buildings, split by the
-   * "Maja" (house) column, and each row's building is "UV <house cell>" (e.g. "UV 6/1").
+   * "Maja" (house) column, whose cell reads "Uus-Volta 6/1 6/1" for UV 6/1.
    */
   name?: string;
   skai?: boolean;
@@ -33,22 +33,23 @@ interface Building {
 
 // Always the Estonian pages: the English ones (/en/houses/…) have had listing errors, e.g. UV 10/2
 // PH12 listed twice (sold, plus a stray copy "for sale" at 964 900 €).
+// The endover.ee pages hide sold flats unless asked for ?status=all.
 const BUILDINGS: Building[] = [
-  { url: "https://endover.ee/volta/majad/uus-volta-6-1/" }, // UV 6/1, 6/2 and 6/3
-  { url: "https://endover.ee/volta/majad/uus-volta-8-1/", name: "UV 8/1" },
-  { url: "https://endover.ee/volta/majad/uus-volta-8-2/", name: "UV 8/2" },
-  { url: "https://endover.ee/volta/majad/uus-volta-8-3/", name: "UV 8/3" },
-  { url: "https://endover.ee/volta/majad/uus-volta-10-2/", name: "UV 10/2" },
-  { url: "https://endover.ee/volta/majad/uus-volta-10-3/", name: "UV 10/3" },
-  { url: "https://endover.ee/volta/majad/toostuse-47/", name: "Tööstuse 47 (Villa)" },
-  { url: "https://endover.ee/volta/majad/mootori-2/", name: "Mootori 2 (Hub)" },
+  { url: "https://endover.ee/volta/volta-residentsid/majad/uus-volta-6-1/?status=all" }, // UV 6/1, 6/2 and 6/3
+  { url: "https://endover.ee/volta/volta-residentsid/majad/uus-volta-8-1/?status=all", name: "UV 8/1" },
+  { url: "https://endover.ee/volta/volta-residentsid/majad/uus-volta-8-2/?status=all", name: "UV 8/2" },
+  { url: "https://endover.ee/volta/volta-residentsid/majad/uus-volta-8-3/?status=all", name: "UV 8/3" },
+  { url: "https://endover.ee/volta/volta-residentsid/majad/uus-volta-10-2/?status=all", name: "UV 10/2" },
+  { url: "https://endover.ee/volta/volta-residentsid/majad/uus-volta-10-3/?status=all", name: "UV 10/3" },
+  { url: "https://endover.ee/volta/volta-villa/majad/toostuse-47/?status=all", name: "Tööstuse 47 (Villa)" },
+  { url: "https://endover.ee/volta/volta-hub/majad/mootori-2/?status=all", name: "Mootori 2 (Hub)" },
   { url: "https://voltaskai.endover.ee/maja/krulli-10/?field=price&order=desc", name: "Krulli 10 (Skai)", skai: true },
 ];
 const DISPLAY_ORDER = ["UV 6/1", "UV 6/2", "UV 6/3", "UV 8/1", "UV 8/2", "UV 8/3",
   "UV 10/2", "UV 10/3", "Krulli 10 (Skai)", "Mootori 2 (Hub)", "Tööstuse 47 (Villa)"];
 const OTHER = "Commercial/other";
-const TYPE_ORDER = ["1", "2", "3", "4", "5", OTHER];
-const ROOMS = /TUBE|RUUM|TOAD/; // the rooms header varies by page: Tube / Ruume / Toad
+const TYPE_ORDER = ["1", "2", "3", "4", "5", "6", OTHER];
+const ROOMS = /TUBE|RUUM|TOAD/; // the rooms header varies by page: Tube / Ruumid / Toad
 
 type Status = "sold" | "available" | "booked" | "request" | "other";
 
@@ -181,10 +182,10 @@ function unitStatus(text: string): Status {
 /** "319 900 € 339 900 €" gives [319900, 339900]: the current price, then the struck-out old one. */
 const prices = (text: string) => [...text.matchAll(/(\d[\d ]*)€/g)].map(m => Number(m[1]!.replaceAll(" ", "")));
 
-/** "84.5", "197,1", "7,4 m2" give 84.5, 197.1, 7.4; "" or "-" give undefined. */
+/** "84.5", "197,1", "7,4 m2", "1 846,2" give 84.5, 197.1, 7.4, 1846.2; "" gives undefined. */
 function num(text: string): number | undefined {
-  const match = /\d+(?:[.,]\d+)?/.exec(text);
-  return match ? Number(match[0].replace(",", ".")) : undefined;
+  const match = /\d+(?: \d{3})*(?:[.,]\d+)?/.exec(text);
+  return match ? Number(match[0].replaceAll(" ", "").replace(",", ".")) : undefined;
 }
 
 async function parseBuilding({ url, name, skai = false }: Building): Promise<Apt[]> {
@@ -201,27 +202,29 @@ async function parseBuilding({ url, name, skai = false }: Building): Promise<Apt
   const nrI = col(/^NR/), floorI = col(/KORRUS|KRS/), sizeI = col(/SUURUS/), balconyI = col(/RÕDU/);
   if (nrI < 0) die(`No Nr column in the apartment table at ${url}`);
 
-  // Cells are already trimmed. A missing column (-1) or a short row gives "".
-  const cell = (r: string[], j: number) => r[j] ?? "";
+  // Cells are already trimmed. A missing column (-1), a short row or a lone dash gives "".
+  const cell = (r: string[], j: number) => (r[j] ?? "").replace(/^[-–]$/, "");
+  const house = (text: string) => /\d+\/\d+/.exec(text)?.[0] ?? die(`No house number in "${text}" at ${url}`);
 
   const apts: Apt[] = [];
   for (const r of rows.slice(hdr + 1)) {
     if (!r.length) continue;
-    const rooms = cell(r, roomI), priceText = cell(r, priceI);
-    const roomKey = /^[0-9]+$/.test(rooms) ? rooms : OTHER;
+    const roomText = cell(r, roomI), priceText = cell(r, priceI);
+    // Skai's #29 has "1.5" rooms: round up, since the same flat on other floors has 2
+    const rooms = /^\d+(?:[.,]\d)?$/.test(roomText) ? Math.ceil(num(roomText)!) : undefined;
     const status = unitStatus(priceText);
     const [price, oldPrice] = status === "available" ? prices(priceText) : [];
     apts.push({
-      bldg: name ?? `UV ${cell(r, houseI)}`,
+      bldg: name ?? `UV ${house(cell(r, houseI))}`,
       // Some numbers carry a footnote star: "1 *", "B30 *". The space is the only whitespace a
       // collapsed cell has left.
       nr: cell(r, nrI).replace(/[ *]/g, ""),
-      roomKey,
+      roomKey: rooms === undefined ? OTHER : String(rooms),
       sold: status === "sold",
       skai,
       unit: {
         floor: cell(r, floorI) || undefined,
-        rooms: roomKey === OTHER ? undefined : Number(rooms),
+        rooms,
         m2: num(cell(r, sizeI)),
         balcony: num(cell(r, balconyI)),
         status,
@@ -333,14 +336,14 @@ function delta(now: number, was: number): string {
 const countDelta = (now: Count, was: Count) => `sold ${delta(now.sold, was.sold)}, unsold ${delta(now.unsold, was.unsold)}`;
 
 /**
- * Whether a flat number now names a different unit: its type or floor changed, or its size by over
- * 10%. Skai reuses numbers when it re-plans: on 2026-11-17 its commercial B4, B6, B7 and B8 became
- * new flats on floors 2 and 3, and sold #132 grew from 142.4 to 341.8 m² as sold #133 and #134 went.
+ * Whether a flat number now names a different unit: its floor changed, or its size by over 10%.
+ * Skai reuses numbers when it re-plans: on 2026-11-17 its commercial B4, B6, B7 and B8 became new
+ * flats on floors 2 and 3, and sold #132 grew from 142.4 to 341.8 m² as sold #133 and #134 went.
  * Smaller size edits are corrections (Skai's B4 went from 430 to 436.9 m² on 2026-10-21), and so
- * are balcony sizes, which change often.
+ * are balcony sizes, which change often, and room counts (by 2026-12-24, 21 of Skai's had changed
+ * on flats with the same floor and size).
  */
 function isReplaced(was: Unit, now: Unit): boolean {
-  if (was.rooms !== now.rooms) return true;
   if (was.floor !== undefined && now.floor !== undefined && was.floor !== now.floor) return true;
   return was.m2 !== undefined && now.m2 !== undefined && Math.abs(now.m2 - was.m2) > 0.1 * was.m2;
 }
@@ -398,6 +401,18 @@ async function main(): Promise<void> {
   const byBuilding = new Map([...groups].map(([name, flats]) => [name, tally(flats)]));
   const typeWith = byType(apts), typeWithout = byType(nonSkai);
 
+  // ---- Check against the previous run ----
+  // Sold flats stay listed, so a building that lost over a quarter of its flats means the page
+  // changed: in December 2026 the site moved and started hiding sold flats by default.
+  const lines = await historyLines();
+  const prev = lines.length ? (JSON.parse(lines.at(-1)!) as HistoryRecord) : undefined;
+  const flatCount = (c?: Count) => (c ? c.sold + c.unsold : 0);
+  const shrunk = DISPLAY_ORDER.filter(name => flatCount(byBuilding.get(name)) < 0.75 * flatCount(prev?.byBuilding[name]));
+  if (shrunk.length) {
+    die(`Far fewer flats than on ${prev!.ts}, so a page or its default filter has changed. Nothing saved.\n`
+      + shrunk.map(name => `- ${name}: ${flatCount(prev!.byBuilding[name])} → ${flatCount(byBuilding.get(name))}`).join("\n"));
+  }
+
   // ---- Report ----
   console.log("## Volta: sold vs unsold\n");
   console.log("### Overall: WITH Skai (all buildings)");
@@ -430,8 +445,6 @@ async function main(): Promise<void> {
   for (const w of warnings) console.log(`${w}\n`);
 
   // ---- Diff against the previous run ----
-  const lines = await historyLines();
-  const prev = lines.length ? (JSON.parse(lines.at(-1)!) as HistoryRecord) : undefined;
   console.log("### Changes since last run");
   if (!prev) {
     console.log("No previous run to compare against.\n");
